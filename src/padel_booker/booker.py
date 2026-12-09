@@ -14,6 +14,7 @@ from selenium.common.exceptions import (
 )
 from selenium.webdriver.support.ui import Select
 
+from .clock import CLUB_TZ
 from .utils import setup_driver, setup_logging, is_booking_enabled
 from .exceptions import PlayerSelectionExhaustedError
 from .navigation_strategy import DesktopNavigationStrategy
@@ -22,12 +23,16 @@ from .navigation_strategy import DesktopNavigationStrategy
 class PadelBooker:
     """Automated padel court booking system."""
 
-    def __init__(self, logger_name: str = "padel_booker"):
+    def __init__(self, logger_name: str = "padel_booker", confirm_booking: Optional[bool] = None):
         """Initialize the PadelBooker with logger and driver setup.
 
         Args:
             logger_name: Name for the logger
+            confirm_booking: True clicks the final confirmation, False stops before it (Dry Run).
+                None falls back to the ENABLE_BOOKING environment variable.
         """
+        self.confirm_booking = confirm_booking
+        self.found_court: Optional[str] = None
         self.logger = setup_logging(logger_name)
         self.driver, self.wait = setup_driver()
         self.navigation_strategy = DesktopNavigationStrategy()
@@ -244,6 +249,7 @@ class PadelBooker:
                         break
 
                 if total_minutes >= needed_minutes:
+                    self.found_court = court
                     self.logger.info(
                         "Found consecutive slots on %s from %s to %s",
                         court,
@@ -276,7 +282,7 @@ class PadelBooker:
             start_time: Start time for the slot (HH:MM)
             duration_hours: Duration in hours
             max_days_back: Maximum number of valid days to search backward (default: 28).
-            skip_weekends: If True (default), skip Friday, Saturday and Sunday.
+            skip_weekends: If True (default), skip Saturday and Sunday.
             skip_dates: Optional list of specific dates (YYYY-MM-DD) to always skip.
             conditional_skip_rules: Optional list of rules with weekday, before_date, after_date
                 fields. Each rule skips dates matching that weekday within the given date range.
@@ -285,12 +291,12 @@ class PadelBooker:
             Tuple of (slot_element, end_time, found_date) or (None, None, None) if no slots found
         """
         target_dt = datetime.strptime(target_date, "%Y-%m-%d").date()
-        today = datetime.now().date()
+        today = datetime.now(CLUB_TZ).date()
         skip_dates_set = set(skip_dates) if skip_dates else set()
         rules = conditional_skip_rules or []
 
         def is_skipped(dt):
-            if skip_weekends and dt.weekday() >= 4:  # Friday=4, Saturday=5, Sunday=6
+            if skip_weekends and dt.weekday() >= 5:  # Saturday=5, Sunday=6
                 return True
             dt_str = dt.strftime("%Y-%m-%d")
             if dt_str in skip_dates_set:
@@ -445,7 +451,10 @@ class PadelBooker:
             else:
                 # No error popup detected, proceed with final booking confirmation
                 try:
-                    if is_booking_enabled():
+                    confirm = (
+                        is_booking_enabled() if self.confirm_booking is None else self.confirm_booking
+                    )
+                    if confirm:
                         self.logger.info("BOOKING ENABLED: Confirming actual booking")
                         confirm_btn = self.driver.find_element(
                             By.CSS_SELECTOR, "input.button.submit[value='Bevestigen']"

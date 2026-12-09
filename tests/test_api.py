@@ -1,28 +1,15 @@
-"""Unit tests for FastAPI endpoints."""
+"""Unit tests for the JSON API, including the legacy /api/book and /api/status endpoints."""
+
+from datetime import timedelta
 
 import pytest
-from unittest.mock import patch
 from fastapi.testclient import TestClient
 
+from padel_booker import clock, store
 from padel_booker.api import app
+from padel_booker.models import RunOutcome
 
-
-@pytest.fixture
-def client():
-    """Fixture providing FastAPI test client."""
-    return TestClient(app)
-
-
-@pytest.fixture
-def mock_env(monkeypatch):
-    """Fixture providing mocked environment variables."""
-    monkeypatch.setenv("API_USERNAME", "admin")
-    monkeypatch.setenv("API_PASSWORD", "secret")
-    monkeypatch.setenv("BOOKER_USERNAME", "test_user")
-    monkeypatch.setenv("BOOKER_PASSWORD", "test_pass")
-    monkeypatch.setenv("BOOKING_LOGIN_URL", "https://example.com")
-
-
+AUTH = ("admin", "secret")
 MINIMAL_REQUEST = {
     "start_time": "21:30",
     "duration_hours": 1.5,
@@ -31,170 +18,187 @@ MINIMAL_REQUEST = {
 }
 
 
-@pytest.mark.unit
-class TestHealthEndpoint:
-    """Test /health endpoint."""
+@pytest.fixture
+def client():
+    return TestClient(app)
 
-    def test_health_check(self, client):
-        """Test health endpoint returns healthy status."""
+
+@pytest.fixture
+def mock_env(monkeypatch, data_dir, no_spawn):
+    monkeypatch.setenv("API_USERNAME", "admin")
+    monkeypatch.setenv("API_PASSWORD", "secret")
+    monkeypatch.setenv("BOOKER_USERNAME", "test_user")
+    monkeypatch.setenv("BOOKER_PASSWORD", "test_pass")
+    monkeypatch.setenv("BOOKING_LOGIN_URL", "https://example.com")
+    monkeypatch.setenv("ENABLE_BOOKING", "true")
+
+
+@pytest.mark.unit
+class TestHealth:
+    def test_health_needs_no_auth(self, client):
         response = client.get("/health")
-
         assert response.status_code == 200
-        data = response.json()
-        assert data["status"] == "healthy"
-        assert data["service"] == "padel-booker"
+        assert response.json() == {"status": "healthy", "service": "padel-booker"}
 
 
 @pytest.mark.unit
-class TestBookingEndpoint:
-    """Test /api/book endpoint."""
+class TestRunsApi:
+    def test_requires_auth(self, client, mock_env):
+        assert client.post("/api/runs").status_code == 401
+        assert client.get("/api/runs").status_code == 401
 
-    def test_book_without_auth(self, client, mock_env):
-        """Test booking endpoint requires authentication."""
-        response = client.post("/api/book", json=MINIMAL_REQUEST)
+    def test_refuses_without_preferences(self, client, mock_env):
+        response = client.post("/api/runs", auth=AUTH)
+        assert response.status_code == 400
 
-        assert response.status_code == 401
+    def test_starts_run_from_stored_preferences(
+        self, client, mock_env, prefs, no_spawn
+    ):
+        store.save_preferences(prefs)
+        response = client.post("/api/runs", json={"dry_run": True}, auth=AUTH)
+        assert response.status_code == 200
+        run = response.json()
+        assert run["status"] == "running"
+        assert run["trigger"] == "manual"
+        assert run["dry_run"] is True
+        assert run["target_date"] == (clock.today() + timedelta(days=28)).isoformat()
+        assert len(no_spawn) == 1
 
-    @patch("padel_booker.api.threading.Thread")
-    def test_book_with_auth(self, mock_thread, client, mock_env):
-        """Test booking endpoint with valid authentication."""
-        response = client.post(
-            "/api/book",
-            json=MINIMAL_REQUEST,
-            auth=("admin", "secret"),
+    def test_body_is_optional(self, client, mock_env, prefs):
+        store.save_preferences(prefs)
+        response = client.post("/api/runs", auth=AUTH)
+        assert response.status_code == 200
+        assert response.json()["dry_run"] is False
+
+    def test_enable_booking_off_forces_dry_run(
+        self, client, mock_env, prefs, monkeypatch
+    ):
+        monkeypatch.setenv("ENABLE_BOOKING", "false")
+        store.save_preferences(prefs)
+        response = client.post("/api/runs", json={"dry_run": False}, auth=AUTH)
+        assert response.json()["dry_run"] is True
+
+    def test_second_run_is_refused_and_recorded_as_skipped(
+        self, client, mock_env, prefs
+    ):
+        store.save_preferences(prefs)
+        client.post("/api/runs", auth=AUTH)
+        response = client.post("/api/runs", auth=AUTH)
+        assert response.status_code == 409
+        latest = client.get("/api/runs", auth=AUTH).json()[0]
+        assert latest["outcome"] == RunOutcome.SKIPPED.value
+
+    def test_get_run(self, client, mock_env, prefs):
+        store.save_preferences(prefs)
+        run_id = client.post("/api/runs", auth=AUTH).json()["id"]
+        assert client.get(f"/api/runs/{run_id}", auth=AUTH).json()["id"] == run_id
+        assert client.get("/api/runs/999", auth=AUTH).status_code == 404
+
+
+@pytest.mark.unit
+class TestLegacyBookEndpoint:
+    def test_requires_auth(self, client, mock_env):
+        assert client.post("/api/book", json=MINIMAL_REQUEST).status_code == 401
+        assert (
+            client.post(
+                "/api/book", json=MINIMAL_REQUEST, auth=("wrong", "x")
+            ).status_code
+            == 401
         )
 
+    def test_starts_a_run_and_keeps_the_old_response_shape(self, client, mock_env):
+        response = client.post(
+            "/api/book", json={**MINIMAL_REQUEST, "days_offset": 7}, auth=AUTH
+        )
         assert response.status_code == 200
         data = response.json()
         assert data["status"] == "started"
-        assert "started_at" in data
-        assert "booking_date" in data
+        assert data["booking_date"] == (clock.today() + timedelta(days=7)).isoformat()
+        assert data["started_at"]
+        run = store.list_runs()[0]
+        assert run.trigger == "api"
+        assert run.preferences.player_candidates == ["John Doe"]
 
-    @patch("padel_booker.api.threading.Thread")
-    def test_login_url_in_request_overrides_env(self, mock_thread, client, mock_env):
-        """Test that login_url in request body takes precedence over env var."""
-        response = client.post(
+    def test_login_url_in_request_overrides_env(
+        self, client, mock_env, no_spawn, monkeypatch
+    ):
+        seen = {}
+        monkeypatch.setattr(
+            "padel_booker.runner.execute_run",
+            lambda run_id, prefs, dry_run, target_date, login_url=None: seen.update(
+                url=login_url
+            ),
+        )
+        client.post(
             "/api/book",
             json={**MINIMAL_REQUEST, "login_url": "https://override.example.com"},
-            auth=("admin", "secret"),
+            auth=AUTH,
         )
+        no_spawn[0]()
+        assert seen["url"] == "https://override.example.com"
 
-        assert response.status_code == 200
-
-    def test_book_missing_login_url_no_env(self, client, monkeypatch):
-        """Test booking fails when login_url absent from both request and env var."""
-        monkeypatch.setenv("API_USERNAME", "admin")
-        monkeypatch.setenv("API_PASSWORD", "secret")
-        monkeypatch.setenv("BOOKER_USERNAME", "test_user")
-        monkeypatch.setenv("BOOKER_PASSWORD", "test_pass")
-        monkeypatch.delenv("BOOKING_LOGIN_URL", raising=False)
-
-        response = client.post(
-            "/api/book",
-            json=MINIMAL_REQUEST,
-            auth=("admin", "secret"),
-        )
-
+    def test_missing_login_url(self, client, mock_env, monkeypatch):
+        monkeypatch.delenv("BOOKING_LOGIN_URL")
+        response = client.post("/api/book", json=MINIMAL_REQUEST, auth=AUTH)
         assert response.status_code == 400
         assert "login_url" in response.json()["detail"]
 
-    def test_book_with_wrong_credentials(self, client, mock_env):
-        """Test booking with wrong credentials."""
-        response = client.post(
-            "/api/book",
-            json=MINIMAL_REQUEST,
-            auth=("wrong", "credentials"),
+    def test_missing_booker_credentials(self, client, mock_env, monkeypatch):
+        monkeypatch.delenv("BOOKER_USERNAME")
+        assert (
+            client.post("/api/book", json=MINIMAL_REQUEST, auth=AUTH).status_code == 500
         )
 
-        assert response.status_code == 401
-
-    @patch("padel_booker.api.threading.Thread")
-    def test_book_while_booking_running(self, mock_thread, client, mock_env):
-        """Test that concurrent bookings are rejected."""
-        client.post("/api/book", json=MINIMAL_REQUEST, auth=("admin", "secret"))
-
-        with patch("padel_booker.api.booking_status", {"running": True, "result": None, "started_at": None}):
-            response = client.post("/api/book", json=MINIMAL_REQUEST, auth=("admin", "secret"))
-
+    def test_while_run_in_progress(self, client, mock_env):
+        client.post("/api/book", json=MINIMAL_REQUEST, auth=AUTH)
+        response = client.post("/api/book", json=MINIMAL_REQUEST, auth=AUTH)
         assert response.status_code == 400
         assert "already in progress" in response.json()["detail"]
 
-    def test_book_without_env_credentials(self, client, monkeypatch):
-        """Test booking fails when BOOKER credentials are not set."""
-        monkeypatch.setenv("API_USERNAME", "admin")
-        monkeypatch.setenv("API_PASSWORD", "secret")
-        monkeypatch.delenv("BOOKER_USERNAME", raising=False)
-        monkeypatch.delenv("BOOKER_PASSWORD", raising=False)
-
-        response = client.post(
-            "/api/book",
-            json=MINIMAL_REQUEST,
-            auth=("admin", "secret"),
-        )
-
-        assert response.status_code == 500
-
-    @patch("padel_booker.api.threading.Thread")
-    def test_days_offset_computes_booking_date(self, mock_thread, client, mock_env):
-        """Test that days_offset is converted to a booking_date in the response."""
-        response = client.post(
-            "/api/book",
-            json={**MINIMAL_REQUEST, "days_offset": 7},
-            auth=("admin", "secret"),
-        )
-
-        assert response.status_code == 200
-        from datetime import datetime, timedelta
-        expected = (datetime.now() + timedelta(days=7)).strftime("%Y-%m-%d")
-        assert response.json()["booking_date"] == expected
-
 
 @pytest.mark.unit
-class TestStatusEndpoint:
-    """Test /api/status endpoint."""
+class TestLegacyStatusEndpoint:
+    def test_requires_auth(self, client, mock_env):
+        assert client.get("/api/status").status_code == 401
 
-    def test_status_without_auth(self, client, mock_env):
-        """Test status endpoint requires authentication."""
-        response = client.get("/api/status")
+    def test_initial_state(self, client, mock_env):
+        assert client.get("/api/status", auth=AUTH).json() == {
+            "running": False,
+            "result": None,
+            "started_at": None,
+        }
 
-        assert response.status_code == 401
-
-    def test_status_with_auth(self, client, mock_env):
-        """Test status endpoint with valid authentication."""
-        response = client.get("/api/status", auth=("admin", "secret"))
-
-        assert response.status_code == 200
-        data = response.json()
-        assert "running" in data
-        assert "result" in data
-        assert "started_at" in data
-
-    def test_status_initial_state(self, client, mock_env):
-        """Test status endpoint returns initial state."""
-        response = client.get("/api/status", auth=("admin", "secret"))
-
-        assert response.status_code == 200
-        data = response.json()
-        assert data["running"] is False
+    def test_running(self, client, mock_env):
+        client.post("/api/book", json=MINIMAL_REQUEST, auth=AUTH)
+        data = client.get("/api/status", auth=AUTH).json()
+        assert data["running"] is True
         assert data["result"] is None
 
-    @patch("padel_booker.api.booking_status")
-    def test_status_while_running(self, mock_status, client, mock_env):
-        """Test status endpoint while booking is running."""
-        mock_status.__getitem__.side_effect = lambda k: {
-            "running": True,
-            "result": None,
-            "started_at": "2025-01-01T00:00:00"
-        }[k]
+    def test_success_maps_to_old_result(self, client, mock_env):
+        client.post("/api/book", json=MINIMAL_REQUEST, auth=AUTH)
+        run_id = store.list_runs()[0].id
+        store.finish_run(
+            run_id,
+            RunOutcome.BOOKED,
+            "Booked",
+            booking_date="2026-01-05",
+            players=["A", "B", "C"],
+        )
+        data = client.get("/api/status", auth=AUTH).json()
+        assert data["running"] is False
+        assert data["result"] == {
+            "status": "success",
+            "message": "Booked",
+            "players": ["A", "B", "C"],
+            "booking_date": "2026-01-05",
+        }
 
-        response = client.get("/api/status", auth=("admin", "secret"))
-
-        assert response.status_code == 200
-        data = response.json()
-        assert data["running"] is True
-
-    def test_status_with_wrong_credentials(self, client, mock_env):
-        """Test status with wrong credentials."""
-        response = client.get("/api/status", auth=("wrong", "credentials"))
-
-        assert response.status_code == 401
+    def test_failure_maps_to_error(self, client, mock_env):
+        client.post("/api/book", json=MINIMAL_REQUEST, auth=AUTH)
+        store.finish_run(
+            store.list_runs()[0].id, RunOutcome.NO_FREE_COURT, "No free court"
+        )
+        assert client.get("/api/status", auth=AUTH).json()["result"] == {
+            "status": "error",
+            "message": "No free court",
+        }

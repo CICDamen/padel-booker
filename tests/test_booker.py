@@ -270,7 +270,7 @@ class TestPadelBookerDelegation:
 
 @pytest.mark.unit
 class TestPadelBookerFallbackSearch:
-    """Test fallback search avoiding Friday and weekends."""
+    """Test fallback search avoiding the weekend (Saturday and Sunday)."""
 
     @patch("padel_booker.booker.DesktopNavigationStrategy")
     @patch("padel_booker.booker.setup_driver")
@@ -312,10 +312,10 @@ class TestPadelBookerFallbackSearch:
     @patch("padel_booker.booker.DesktopNavigationStrategy")
     @patch("padel_booker.booker.setup_driver")
     @patch("padel_booker.booker.setup_logging")
-    def test_skips_friday_as_target_date(
+    def test_friday_target_date_is_not_weekend(
         self, mock_logging, mock_setup_driver, mock_strategy_class, mock_datetime_class
     ):
-        """Test that Friday target date is skipped and backward search begins."""
+        """Friday is a weekday: a Friday target date is searched directly."""
         from datetime import datetime as real_datetime
         
         mock_driver = Mock()
@@ -330,15 +330,12 @@ class TestPadelBookerFallbackSearch:
         # Keep strptime working normally
         mock_datetime_class.strptime = real_datetime.strptime
 
-        # Mock slot on Thursday (backward from Friday)
         mock_slot = Mock()
         mock_period = Mock()
         mock_period.text = "21:00 - 23:00"
         mock_slot.find_element.return_value = mock_period
         mock_slot.get_attribute.return_value = "Court 1"
 
-        # Friday is skipped, Thursday (backward) has slot
-        # First call: Thursday 2025-12-04 (backward from Friday)
         mock_driver.find_elements.return_value = [mock_slot]
 
         booker.go_to_date = Mock()
@@ -351,19 +348,18 @@ class TestPadelBookerFallbackSearch:
 
         assert slot == mock_slot
         assert end_time == "23:00"
-        assert found_date == "2025-12-04"
-        # Should navigate directly to Thursday (latest valid date before Friday) first
+        assert found_date == "2025-12-05"
         assert booker.go_to_date.call_count == 1
-        assert booker.go_to_date.call_args_list[0][0][0] == "2025-12-04"
+        assert booker.go_to_date.call_args_list[0][0][0] == "2025-12-05"
 
     @patch("padel_booker.booker.datetime")
     @patch("padel_booker.booker.DesktopNavigationStrategy")
     @patch("padel_booker.booker.setup_driver")
     @patch("padel_booker.booker.setup_logging")
-    def test_navigates_to_thursday_for_saturday_target(
+    def test_navigates_to_friday_for_saturday_target(
         self, mock_logging, mock_setup_driver, mock_strategy_class, mock_datetime_class
     ):
-        """Test that Saturday target date navigates directly to Thursday (latest valid date)."""
+        """Test that Saturday target date navigates directly to Friday (latest valid date)."""
         from datetime import datetime as real_datetime
 
         mock_driver = Mock()
@@ -383,7 +379,7 @@ class TestPadelBookerFallbackSearch:
         mock_slot.find_element.return_value = mock_period
         mock_slot.get_attribute.return_value = "Court 1"
 
-        # Saturday 2025-12-06 target: should navigate directly to Thursday 2025-12-04
+        # Saturday 2025-12-06 target: should navigate directly to Friday 2025-12-05
         mock_driver.find_elements.return_value = [mock_slot]
 
         booker.go_to_date = Mock()
@@ -395,10 +391,10 @@ class TestPadelBookerFallbackSearch:
 
         assert slot == mock_slot
         assert end_time == "23:00"
-        assert found_date == "2025-12-04"
-        # Should navigate directly to Thursday (skipping Saturday and Friday)
+        assert found_date == "2025-12-05"
+        # Should navigate directly to Friday (skipping Saturday)
         assert booker.go_to_date.call_count == 1
-        assert booker.go_to_date.call_args_list[0][0][0] == "2025-12-04"
+        assert booker.go_to_date.call_args_list[0][0][0] == "2025-12-05"
 
     @patch("padel_booker.booker.datetime")
     @patch("padel_booker.booker.DesktopNavigationStrategy")
@@ -451,10 +447,10 @@ class TestPadelBookerFallbackSearch:
     @patch("padel_booker.booker.DesktopNavigationStrategy")
     @patch("padel_booker.booker.setup_driver")
     @patch("padel_booker.booker.setup_logging")
-    def test_skips_weekend_and_friday_when_searching(
+    def test_searches_backward_across_weekdays(
         self, mock_logging, mock_setup_driver, mock_strategy_class, mock_datetime_class
     ):
-        """Test that search skips Friday, Saturday and Sunday when searching backward."""
+        """Test that backward search walks weekdays until it finds a slot."""
         from datetime import datetime as real_datetime
         
         mock_driver = Mock()
@@ -616,10 +612,10 @@ class TestPadelBookerFallbackSearchNewOptions:
     @patch("padel_booker.booker.DesktopNavigationStrategy")
     @patch("padel_booker.booker.setup_driver")
     @patch("padel_booker.booker.setup_logging")
-    def test_skip_weekends_false_allows_friday(
+    def test_skip_weekends_false_allows_saturday(
         self, mock_logging, mock_setup_driver, mock_strategy_class, mock_datetime_class
     ):
-        """Test that skip_weekends=False allows booking on Friday."""
+        """Test that skip_weekends=False allows booking on Saturday."""
         from datetime import datetime as real_datetime
 
         mock_driver = Mock()
@@ -643,14 +639,14 @@ class TestPadelBookerFallbackSearchNewOptions:
         booker.go_to_date = Mock()
         booker.wait_for_matrix_date = Mock()
 
-        # Friday 2025-12-05 with skip_weekends=False: should use Friday directly
+        # Saturday 2025-12-06 with skip_weekends=False: should use Saturday directly
         slot, end_time, found_date = booker.find_consecutive_slots_with_fallback(
-            "2025-12-05", "21:00", 2.0, skip_weekends=False
+            "2025-12-06", "21:00", 2.0, skip_weekends=False
         )
 
         assert slot == mock_slot
-        assert found_date == "2025-12-05"
-        assert booker.go_to_date.call_args_list[0][0][0] == "2025-12-05"
+        assert found_date == "2025-12-06"
+        assert booker.go_to_date.call_args_list[0][0][0] == "2025-12-06"
 
     @patch("padel_booker.booker.datetime")
     @patch("padel_booker.booker.DesktopNavigationStrategy")

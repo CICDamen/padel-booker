@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% set refresh = 5 if running else None %}
+{% block content %}
+{% if error %}<div class="banner error">{{ error }}</div>{% endif %}
+{% if notice %}<div class="banner notice">{{ notice }}</div>{% endif %}
+{% if not booking_enabled %}
+  <div class="banner warn">ENABLE_BOOKING is not "true": every Run is a Dry Run and nothing gets booked.</div>
+{% endif %}
+{% if not prefs %}
+  <div class="banner warn">No Booking Preferences yet. <a href="/preferences">Set them</a> to run or turn on the Schedule.</div>
+{% endif %}
+
+<div class="card">
+  <div class="row" style="justify-content: space-between">
+    <div>
+      {% if running %}
+        <strong>Run {{ running.id }} in progress</strong>
+        <span class="muted">· started {{ running.started_at[11:16] }} · target {{ running.target_date }}</span>
+        · <a href="/runs/{{ running.id }}">details</a>
+      {% elif next_run %}
+        <strong>Next scheduled Run</strong>
+        <span class="muted">{{ weekday_name(next_run.date().isoformat()) }} {{ next_run.strftime("%Y-%m-%d %H:%M") }}</span>
+      {% else %}
+        <strong>Schedule is off</strong>
+        <span class="muted">· turn it on under <a href="/preferences">Preferences</a></span>
+      {% endif %}
+    </div>
+    <form method="post" action="/runs" class="row">
+      <button type="submit" name="dry_run" value="true" {% if running or not prefs %}disabled{% endif %}>Dry run now</button>
+      <button type="submit" name="dry_run" value="false" class="primary"
+              {% if running or not prefs %}disabled{% endif %}
+              onclick="return confirm('Start a Run that books a court for real?')">Run now</button>
+    </form>
+  </div>
+</div>
+
+<h2>Runs</h2>
+{% if runs %}
+<div class="table-scroll">
+<table>
+  <thead><tr><th>#</th><th>Started</th><th>Trigger</th><th>Outcome</th><th>Booking</th></tr></thead>
+  <tbody>
+  {% for run in runs %}
+    <tr>
+      <td><a href="/runs/{{ run.id }}">{{ run.id }}</a></td>
+      <td>{{ run.started_at[:16].replace("T", " ") }}</td>
+      <td>{{ trigger_label(run.trigger) }}{% if run.dry_run %} · dry run{% endif %}</td>
+      <td><span class="outcome {{ run.outcome or '' }}">{{ outcome_label(run.outcome) }}</span></td>
+      <td>
+        {% if run.booking_date %}
+          {{ weekday_name(run.booking_date)[:3] }} {{ run.booking_date }} {{ run.start_time }}–{{ run.end_time }}
+          <span class="muted">{{ run.court or "" }}</span>
+        {% else %}<span class="muted">{{ run.message or "" }}</span>{% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="muted">No Runs yet.</p>
+{% endif %}
+{% endblock %}

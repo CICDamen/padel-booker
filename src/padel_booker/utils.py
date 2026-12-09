@@ -4,9 +4,7 @@ import logging
 import json
 import os
 import secrets
-from datetime import datetime
 from pathlib import Path
-from typing import Dict
 
 from fastapi import HTTPException, Depends, status
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
@@ -89,103 +87,6 @@ def load_config(config_path: str | None = None) -> dict:
             return json.load(file)
     except Exception as e:
         raise RuntimeError(f"Failed to load config from {config_path}: {e}") from e
-
-
-def run_booking_background(
-    username: str,
-    password: str,
-    login_url: str,
-    booking_date: str,
-    start_time: str,
-    duration_hours: float,
-    booker_first_name: str,
-    player_candidates: list[str],
-    booking_status: Dict,
-    skip_weekends: bool = True,
-    skip_dates: list[str] | None = None,
-    conditional_skip_rules: list | None = None,
-):
-    """Run booking in background thread.
-
-    Args:
-        username: Login username
-        password: Login password
-        login_url: URL to login page
-        booking_date: Date to book (YYYY-MM-DD)
-        start_time: Start time (HH:MM)
-        duration_hours: Duration in hours
-        booker_first_name: First name of the person making the booking
-        player_candidates: List of player names to try
-        booking_status: Shared dict to track booking status
-        skip_weekends: If True (default), skip Friday, Saturday and Sunday.
-        skip_dates: Optional list of specific dates (YYYY-MM-DD) to always skip.
-        conditional_skip_rules: Optional list of rules to skip a weekday within a date range.
-    """
-    from .booker import PadelBooker
-
-    try:
-        booking_status["running"] = True
-        booking_status["result"] = None
-        booking_status["started_at"] = datetime.now().isoformat()
-
-        if not booker_first_name or not player_candidates:
-            booking_status["result"] = {
-                "status": "error",
-                "message": "booker_first_name and player_candidates must be provided",
-            }
-            return
-
-        with PadelBooker() as booker:
-            # Login
-            if not booker.login(username, password, login_url):
-                booking_status["result"] = {
-                    "status": "error",
-                    "message": "Login failed",
-                }
-                return
-
-            # Find consecutive slots with fallback to previous workdays
-            slot, end_time, found_date = booker.find_consecutive_slots_with_fallback(
-                booking_date,
-                start_time,
-                duration_hours,
-                skip_weekends=skip_weekends,
-                skip_dates=skip_dates,
-                conditional_skip_rules=conditional_skip_rules,
-            )
-
-            if not slot:
-                booking_status["result"] = {
-                    "status": "error",
-                    "message": f"No available slots found for {start_time} on or before {booking_date}",
-                }
-                return
-
-            # Update booking_date to the date where slot was actually found
-            booking_date = found_date
-
-            # Try booking
-            selected_players = booker.book_slot(
-                slot, end_time, player_candidates, booker_first_name
-            )
-
-            if selected_players:
-                booking_status["result"] = {
-                    "status": "success",
-                    "message": f"Booking successful with players: {selected_players}",
-                    "players": selected_players,
-                    "booking_date": booking_date,
-                }
-            else:
-                booking_status["result"] = {
-                    "status": "error",
-                    "message": "Booking failed",
-                }
-
-    except Exception as e:
-        booking_status["result"] = {"status": "error", "message": f"Error: {str(e)}"}
-    finally:
-        booking_status["running"] = False
 
 
 def authenticate_user(credentials: HTTPBasicCredentials = Depends(security)):

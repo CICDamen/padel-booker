@@ -1,4 +1,8 @@
-"""Nightly scheduler that triggers a booking on the Padel Booker API.
+"""Deprecated: external nightly trigger for the old homelab CronJob.
+
+The app now runs its own Schedule (padel_booker.schedule). This module and the legacy
+/api/book and /api/status endpoints stay only until the CronJob in homelab-k3s is retired;
+delete them together afterwards.
 
 Runs as a long-lived process (e.g. a sidecar container). Every day at
 SCHEDULE_TIME in SCHEDULE_TZ it POSTs the booking request from REQUEST_FILE

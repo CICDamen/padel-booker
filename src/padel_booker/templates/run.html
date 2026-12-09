@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% set refresh = 5 if run.status == "running" else None %}
+{% block title %}Run {{ run.id }} · Padel Booker{% endblock %}
+{% block content %}
+<h1>Run {{ run.id }} <span class="outcome {{ run.outcome or '' }}">{{ outcome_label(run.outcome) }}</span></h1>
+
+<div class="card">
+  <dl>
+    <dt>Trigger</dt><dd>{{ trigger_label(run.trigger) }}{% if run.scheduled_for %} · {{ run.scheduled_for[:16].replace("T", " ") }}{% endif %}</dd>
+    <dt>Mode</dt><dd>{{ "Dry run (no confirmation)" if run.dry_run else "Real booking" }}</dd>
+    <dt>Started</dt><dd>{{ run.started_at.replace("T", " ") }}</dd>
+    <dt>Finished</dt><dd>{{ run.finished_at.replace("T", " ") if run.finished_at else "—" }}</dd>
+    {% if run.target_date %}<dt>Target date</dt><dd>{{ weekday_name(run.target_date) }} {{ run.target_date }}</dd>{% endif %}
+    {% if run.booking_date %}
+      <dt>{{ "Would book" if run.dry_run else "Booked" }}</dt>
+      <dd>{{ weekday_name(run.booking_date) }} {{ run.booking_date }} {{ run.start_time }}–{{ run.end_time }} · {{ run.court or "court unknown" }}</dd>
+    {% endif %}
+    {% if run.players %}<dt>Players</dt><dd>{{ run.players | join(", ") }}</dd>{% endif %}
+    {% if run.message %}<dt>Message</dt><dd>{{ run.message }}</dd>{% endif %}
+  </dl>
+</div>
+
+{% if run.preferences %}
+<h2>Preferences used</h2>
+<div class="card">
+  <dl>
+    <dt>Time</dt><dd>{{ run.preferences.start_time }} for {{ run.preferences.duration_hours }} h, {{ run.preferences.days_offset }} days ahead</dd>
+    <dt>Booker</dt><dd>{{ run.preferences.booker_first_name }}</dd>
+    <dt>Player candidates</dt><dd>{{ run.preferences.player_candidates | join(", ") }}</dd>
+    <dt>Skip</dt>
+    <dd>
+      {% if run.preferences.skip_weekends %}Weekend (Sat–Sun){% else %}No weekend skip{% endif %}
+      {% if run.preferences.skip_dates %} · dates: {{ run.preferences.skip_dates | join(", ") }}{% endif %}
+      {% if run.preferences.conditional_skip_rules %} · {{ run.preferences.conditional_skip_rules | length }} weekday rule(s){% endif %}
+    </dd>
+  </dl>
+</div>
+{% endif %}
+
+{% if run.screenshot %}
+<h2>Screenshot at failure</h2>
+<a href="/runs/{{ run.id }}/screenshot"><img class="shot" src="/runs/{{ run.id }}/screenshot" alt="Booking site when Run {{ run.id }} failed"></a>
+{% endif %}
+
+<h2>Log</h2>
+{% if run.log %}<pre>{{ run.log }}</pre>
+{% elif run.status == "running" %}<p class="muted">The log appears when the Run finishes. This page refreshes every 5 seconds.</p>
+{% else %}<p class="muted">No log for this Run.</p>{% endif %}
+
+<p><a href="/">← All Runs</a></p>
+{% endblock %}
