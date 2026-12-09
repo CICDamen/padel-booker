@@ -4,22 +4,26 @@
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 
-Automated padel court booking API for Sportclub Houten, powered by FastAPI and Selenium.
+Books padel courts at Sportclub Houten automatically, with a small web UI to edit what it books, start a Run by
+hand and look back at past Runs. FastAPI, Selenium (headless Chromium) and SQLite, in one container.
+
+The vocabulary (Booking Preferences, Run, Dry Run, Skip Rules, ...) is defined in [GLOSSARY.md](GLOSSARY.md).
+Why the app schedules itself instead of using a CronJob: [docs/adr/0001-in-app-schedule.md](docs/adr/0001-in-app-schedule.md).
 
 ---
 
 ## 🚀 Features
 
-- **RESTful API** for automated court booking
-- **Basic Authentication** for secure access
-- **Background processing** for booking operations
-- **Smart slot fallback**: searches the target date first, then backwards through valid days up to today
-- **Flexible skip rules**: skip weekends/Fridays, specific dates, whole weekdays, or a weekday only before/after a cutoff date
-- Smart player selection with rotation and error handling
-- **Booking policy via config**: stable settings (URL, time, skip rules) live in a config file or env vars; the booking request only carries what changes each time
-- Headless browser automation (no UI required)
-- **Docker support** for easy deployment
-- Comprehensive logging and error reporting
+- **Web UI**: edit the Booking Preferences, "Run now" or "Dry run now", and browse Run history with each Run's
+  outcome, log and (on failure) a screenshot of the booking site
+- **In-app Schedule**: one or more daily times in Europe/Amsterdam; a time missed while the app was down still runs
+  within 15 minutes, later it is recorded as missed
+- **One Run at a time**, enforced by the database; a Run that can't start is recorded as skipped
+- **Never books a date twice**: dates this app already booked are skipped
+- **Smart slot fallback**: tries the Target Date first, then earlier valid days, never before today
+- **Skip Rules**: the weekend (Saturday and Sunday), specific dates, and weekdays limited to a date range
+- Player rotation when the club refuses a player
+- Basic auth on everything except `/health`
 
 ---
 
@@ -27,269 +31,89 @@ Automated padel court booking API for Sportclub Houten, powered by FastAPI and S
 
 ```
 padel-booker/
-├── src/
-│   ├── api.py              # FastAPI application
-│   ├── models.py           # Pydantic models for API
-│   ├── booker.py           # Main booking automation logic
-│   ├── utils.py            # Utilities (driver, logging, auth, background tasks)
-│   ├── scheduler.py        # Nightly trigger (runs in the scheduler container)
-│   └── exceptions.py       # Custom exceptions
-├── data/
-│   ├── config.example.json  # Booking policy config template (copy to config.json)
-│   └── request.example.json # Nightly booking request template (copy to request.json)
-├── Dockerfile              # Container configuration
-├── docker-compose.yml      # API + nightly scheduler for self-hosting
-├── pyproject.toml          # Project metadata & dependencies
-└── README.md               # This file
+├── src/padel_booker/
+│   ├── api.py               # FastAPI app: JSON API, lifespan (store + Schedule)
+│   ├── web.py               # Web UI routes and the preferences form
+│   ├── templates/           # Jinja2 templates for the UI
+│   ├── runner.py            # Starts and executes Runs (log capture, screenshots, outcomes)
+│   ├── schedule.py          # In-app Schedule thread
+│   ├── store.py             # SQLite: Booking Preferences and Run history
+│   ├── clock.py             # Europe/Amsterdam "now" and "today"
+│   ├── booker.py            # Selenium booking flow
+│   ├── navigation_strategy.py
+│   ├── models.py            # Pydantic models
+│   ├── utils.py             # Driver setup, logging, auth
+│   └── exceptions.py
+├── GLOSSARY.md
+├── docs/adr/
+├── Dockerfile
+└── docker-compose.yml       # One service plus a data volume, for self-hosting
 ```
 
 ---
 
-## ⚙️ Installation
+## ⚙️ Running it
 
-### 🐳 Docker (Recommended)
+### 🐳 docker compose (home server)
 
-1. **Clone the repo:**
-   ```bash
-   git clone https://github.com/yourusername/padel-booker.git
-   cd padel-booker
-   ```
+```bash
+cp .env.example .env        # fill in credentials
+docker compose up -d --build
+```
 
-2. **Build the Docker image:**
-   ```bash
-   docker build -t padel-booker .
-   ```
+Open `http://localhost:8080`, log in with `API_USERNAME` / `API_PASSWORD`, fill in **Preferences**, try **Dry run
+now**, then tick **Run automatically**. Set `ENABLE_BOOKING=true` in `.env` once dry runs look right. Preferences and
+Run history live in `./data` (SQLite), so they survive rebuilds.
 
-3. **Run with environment variables:**
-   ```bash
-   docker run -d \
-     -p 8080:8080 \
-     -e API_USERNAME=your_api_user \
-     -e API_PASSWORD=your_api_password \
-     -e BOOKER_USERNAME=your_booking_username \
-     -e BOOKER_PASSWORD=your_booking_password \
-     -e BOOKING_LOGIN_URL=https://houten.baanreserveren.nl/ \
-     -e ENABLE_BOOKING=true \
-     padel-booker
-   ```
+The server's clock must be accurate (NTP): the club opens slots at midnight.
 
-### 🌙 Nightly booking on a home server (docker compose)
+### ☸️ Kubernetes
 
-`docker-compose.yml` runs two containers from the same image:
+Deployed on the homelab k3s cluster from `cicdamen-infra/homelab-k3s` (`workloads/padel-booker`). Requirements:
+exactly **1 replica** with the `Recreate` strategy, a small ReadWriteOnce volume at `DATA_DIR`, about 1.5 GiB of
+memory for Chromium, and the Secret with the variables below.
 
-- **booker** – the API (bound to `127.0.0.1:8080`)
-- **scheduler** – fires every day at **00:01 Europe/Amsterdam** (DST-aware), POSTs `data/request.json` to the API, waits for the result and logs it
+### 🐍 Local development
 
-1. **Configure secrets and the booking request:**
-   ```bash
-   cp .env.example .env                           # fill in credentials
-   cp data/request.example.json data/request.json # your players, time, skip rules
-   ```
-   Set `ENABLE_BOOKING=true` in `.env` once you're happy with dry runs.
-
-2. **Start it:**
-   ```bash
-   docker compose up -d --build
-   ```
-   The `restart: unless-stopped` policy brings both containers back after a reboot, as long as Docker itself starts on boot (`sudo systemctl enable docker`).
-
-3. **Test it right now instead of waiting for midnight:**
-   ```bash
-   docker compose exec scheduler uv run python -m padel_booker.scheduler --once
-   ```
-
-4. **Check the logs:**
-   ```bash
-   docker compose logs -f scheduler   # "Next booking run at ..." and each night's outcome
-   docker compose logs -f booker      # detailed Selenium output
-   ```
-
-`data/request.json` is re-read on every run, so edits take effect the next night without a restart. Change the time or timezone with `SCHEDULE_TIME` / `SCHEDULE_TZ` in `docker-compose.yml`.
-
-> **Timezone matters:** the API computes the target date from the container's local "today". The image sets `TZ=Europe/Amsterdam`; without it a 00:01 trigger would see UTC (still the previous day) and book one day too early.
-
-The server's clock must be accurate (NTP), since the booking slot opens at midnight.
-
-### 🐍 Local Development
-
-1. **Install dependencies (Python 3.12+):**
-   ```bash
-   pip install uv
-   uv sync
-   ```
-
-2. **Run the API server:**
-   ```bash
-   uvicorn src.api:app --host 0.0.0.0 --port 8080
-   ```
+```bash
+uv sync
+DATA_DIR=./data API_USERNAME=admin API_PASSWORD=secret uv run uvicorn src.padel_booker.api:app --port 8080
+```
 
 ---
 
-## 🛠️ Configuration
+## 🛠️ Configuration (Deployment Config)
 
-All configuration is via environment variables. Only the booking platform credentials and infrastructure settings need to be set server-side — everything else is passed in the request body.
-
-### Environment variables
+Environment variables hold everything that is not a Booking Preference. Booking Preferences are edited in the UI.
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `API_USERNAME` | ✅ | — | Username for API authentication |
-| `API_PASSWORD` | ✅ | — | Password for API authentication |
-| `BOOKER_USERNAME` | ✅ | — | Username for the booking platform |
-| `BOOKER_PASSWORD` | ✅ | — | Password for the booking platform |
-| `CHROMEDRIVER_PATH` | ✅ | — | Path to ChromeDriver binary |
-| `BOOKING_LOGIN_URL` | — | — | Default booking platform URL (can be overridden per request) |
-| `ENABLE_BOOKING` | — | `false` | Set to `true` to confirm bookings; any other value is dry-run mode |
-| `MAX_BOOKING_ATTEMPTS` | — | `2` | Max retries when a player is blocked |
-| `CHROME_OPTIONS` | — | `--headless --no-sandbox --disable-dev-shm-usage` | Space-separated Chrome flags; set to override all defaults |
+| `API_USERNAME` / `API_PASSWORD` | ✅ | — | Basic auth for the UI and the API |
+| `BOOKER_USERNAME` / `BOOKER_PASSWORD` | ✅ | — | Club account login |
+| `BOOKING_LOGIN_URL` | ✅ | — | Booking site login URL |
+| `CHROMEDRIVER_PATH` | ✅ | `/usr/bin/chromedriver` in the image | ChromeDriver binary |
+| `DATA_DIR` | — | `data` | Where the SQLite database and screenshots live |
+| `ENABLE_BOOKING` | — | `false` | Global safety switch: anything but `true` forces every Run to be a Dry Run |
+| `MAX_BOOKING_ATTEMPTS` | — | `2` | Attempts when the club refuses a player |
+| `CHROME_OPTIONS` | — | `--headless --no-sandbox --disable-dev-shm-usage` | Space-separated Chrome flags |
+| `DISABLE_SCHEDULE` | — | — | `true` keeps the Schedule thread from starting (debugging) |
 
 ---
 
-## 📡 API Usage
+## 📡 API
 
-The API runs on port **8080** and requires **Basic Authentication** for all endpoints except `/health`.
+Basic auth on everything except `/health`.
 
-### Authentication
-All API endpoints require HTTP Basic Authentication using the credentials set in `API_USERNAME` and `API_PASSWORD`.
-
-### Endpoints
-
-#### 🏥 Health Check
-```bash
-GET /health
-```
-```json
-{
-  "status": "healthy",
-  "service": "padel-booker"
-}
-```
-
-#### 🎾 Start Booking
-```bash
-POST /api/book
-Authorization: Basic base64(username:password)
-Content-Type: application/json
-
-{
-  "days_offset": 28,
-  "start_time": "21:30",
-  "duration_hours": 1.5,
-  "booker_first_name": "John",
-  "player_candidates": ["John Smith", "Jane Doe", "Mike Johnson", "Sarah Wilson"],
-  "skip_weekends": true,
-  "skip_dates": [],
-  "conditional_skip_rules": []
-}
-```
-
-**Required parameters:**
-- `start_time`: Desired start time in `HH:MM` format
-- `duration_hours`: Duration in hours (e.g. `1.5` for 90 minutes)
-- `booker_first_name`: First name of the person making the booking (used to detect if the booker is blocked)
-- `player_candidates`: Array of player names to try
-
-**Optional parameters:**
-- `days_offset` (default `28`): Days from today to target. The server computes the date as `today + days_offset` and searches backwards through valid days if no slot is found on that date
-- `login_url` (default: `BOOKING_LOGIN_URL` env var): Booking platform URL — set in the request to override the server default
-- `skip_weekends` (default `true`): Skip Friday, Saturday and Sunday
-- `skip_dates` (default `[]`): Specific dates to always skip, e.g. `["2025-12-25", "2026-01-01"]`
-- `conditional_skip_rules` (default `[]`): Skip a specific weekday within an optional date range (see below)
-
-#### Skip rules
-
-Each rule in `conditional_skip_rules` has a `weekday` (0 = Monday … 6 = Sunday) and optional `before_date` / `after_date` bounds:
-
-| Rule | Meaning |
+| Endpoint | Description |
 |---|---|
-| `{"weekday": 3}` | Always skip Thursday |
-| `{"weekday": 3, "before_date": "2026-01-01"}` | Skip Thursday only before 2026-01-01 |
-| `{"weekday": 3, "after_date": "2026-06-01"}` | Skip Thursday on and after 2026-06-01 |
-
-**Example — skip Thursdays until a league season ends on 2026-01-01:**
-```json
-{
-  "days_offset": 28,
-  "start_time": "21:30",
-  "duration_hours": 1.5,
-  "booker_first_name": "Casper",
-  "player_candidates": ["Max Tijdeman", "Ilmar Balk", "Frank Pek"],
-  "conditional_skip_rules": [
-    {"weekday": 3, "before_date": "2026-01-01"}
-  ]
-}
-```
-
-**Response:**
-```json
-{
-  "status": "started",
-  "message": "Booking process started",
-  "started_at": "2025-01-20T14:30:00"
-}
-```
-
-#### 📊 Check Booking Status
-```bash
-GET /api/status
-Authorization: Basic base64(username:password)
-```
-
-**While running:**
-```json
-{
-  "running": true,
-  "result": null,
-  "started_at": "2025-01-20T14:30:00"
-}
-```
-
-**Success result:**
-```json
-{
-  "running": false,
-  "result": {
-    "status": "success",
-    "message": "Booking successful with players: ['John Smith', 'John']",
-    "players": ["John Smith", "John"],
-    "booking_date": "2025-07-28"
-  },
-  "started_at": "2025-01-20T14:30:00"
-}
-```
-
-**Error result:**
-```json
-{
-  "running": false,
-  "result": {
-    "status": "error",
-    "message": "Login failed"
-  },
-  "started_at": "2025-01-20T14:30:00"
-}
-```
-
-### Example Usage with curl
+| `GET /health` | Liveness, no auth |
+| `POST /api/runs` | Start a Run from the stored Booking Preferences. Optional body `{"dry_run": true}`. `409` if a Run is in progress, `400` if no preferences are saved |
+| `GET /api/runs?limit=50` | Run history, newest first |
+| `GET /api/runs/{id}` | One Run, including its preferences snapshot and log |
 
 ```bash
-# Check health
-curl http://localhost:8080/health
-
-# Start booking
-curl -u admin:password \
-  -H "Content-Type: application/json" \
-  -d '{
-    "days_offset": 28,
-    "start_time": "21:30",
-    "duration_hours": 1.5,
-    "booker_first_name": "John",
-    "player_candidates": ["John Smith", "Jane Doe", "Mike Johnson"]
-  }' \
-  http://localhost:8080/api/book
-
-# Check status
-curl -u admin:password http://localhost:8080/api/status
+curl -u admin:secret -X POST http://localhost:8080/api/runs -H 'Content-Type: application/json' -d '{"dry_run": true}'
+curl -u admin:secret http://localhost:8080/api/runs?limit=5
 ```
 
 ---
@@ -300,9 +124,8 @@ The project uses pytest with comprehensive test coverage across all modules.
 
 ### Test Summary
 
-**81 tests total:**
-- **79 unit tests** (fast, no browser, mocked) - ~4s
-- **2 integration tests** (requires browser and credentials) - ~varies
+- **Unit tests** (`-m unit`): fast, no browser, everything mocked
+- **2 integration tests** (`-m integration`): real browser and club credentials
 
 ### Running Tests
 
@@ -339,13 +162,16 @@ uv run pytest tests/test_utils.py
 tests/
 ├── __init__.py
 ├── conftest.py                           # Pytest fixtures and configuration
-├── test_api.py                           # FastAPI endpoint tests (12 tests)
-├── test_booker.py                        # PadelBooker class tests (22 tests)
-├── test_integration_booking_flow.py      # Integration tests (2 tests)
-├── test_exceptions.py                    # Custom exception tests (6 tests)
-├── test_models.py                        # Pydantic model tests (11 tests)
-├── test_navigation_strategy.py           # Navigation strategy tests (15 tests)
-└── test_utils.py                         # Utility function tests (13 tests)
+├── test_api.py                           # JSON API
+├── test_web.py                           # Web UI pages and the preferences form
+├── test_runner.py                        # Executing a Run against a mocked browser
+├── test_schedule.py                      # In-app Schedule (grace, missed, skipped)
+├── test_store.py                         # SQLite store
+├── test_booker.py                        # PadelBooker (slot search, players, skip rules)
+├── test_navigation_strategy.py           # Calendar navigation
+├── test_models.py                        # Pydantic models
+├── test_utils.py                         # Driver setup, logging, auth
+└── test_integration_booking_flow.py      # Real browser + credentials
 ```
 
 ### Integration Tests
@@ -357,18 +183,19 @@ Integration tests require:
 
 **What they test:**
 - `test_full_booking_flow_without_confirmation`: Tests the complete booking flow (login → navigate → find slot → select players → reach confirmation) **without** clicking the final "Bevestigen" button, so no actual booking is made
-- `test_booking_flow_with_fallback_dates`: Tests the forward/backward day search functionality (avoiding Friday and weekends) with real website interaction
+- `test_booking_flow_with_fallback_dates`: Tests the forward/backward day search functionality (avoiding the weekend) with real website interaction
 
 **Note**: Integration tests will be skipped if credentials are not provided.
 
 ### Test Coverage by Module
 
-- **api.py**: Endpoint authentication, booking flow, status checks
-- **booker.py**: Initialization, slot finding, player selection, context manager, backwards day search
-- **models.py**: Pydantic validation, field requirements
-- **utils.py**: Driver setup, logging, authentication, booking enabled flag
-- **navigation_strategy.py**: Desktop navigation strategies, factory pattern
-- **exceptions.py**: Custom exception behavior and inheritance
+- **api.py / web.py**: authentication, Runs API, UI pages, preferences form parsing
+- **runner.py**: Run outcomes, Dry Run, screenshots, log capture, already-booked dates skipped
+- **schedule.py**: Schedule times, grace window, missed and skipped Runs, DST
+- **store.py**: one-Run-at-a-time guard, one Run per Schedule time, retention
+- **booker.py**: slot finding, player selection, backwards day search, skip rules
+- **models.py**: preference validation
+- **navigation_strategy.py**: desktop calendar navigation, Dutch month names
 
 ### Configuration
 

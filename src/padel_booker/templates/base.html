@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% if refresh %}<meta http-equiv="refresh" content="{{ refresh }}">{% endif %}
+  <title>{% block title %}Padel Booker{% endblock %}</title>
+  <style>
+    :root {
+      --bg: #f7f7f5; --surface: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --border: #deded9;
+      --accent: #1f6f4a; --accent-text: #ffffff; --ok: #1f6f4a; --warn: #9a6400; --bad: #b3261e;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #161615; --surface: #1f1f1d; --text: #ececea; --muted: #a0a09a; --border: #34342f;
+        --accent: #4fb586; --accent-text: #0d1f16; --ok: #4fb586; --warn: #e0a640; --bad: #f2867e;
+      }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text);
+           font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+    header { border-bottom: 1px solid var(--border); background: var(--surface); }
+    header .wrap { display: flex; gap: 20px; align-items: baseline; }
+    header a { color: var(--text); text-decoration: none; }
+    header a.brand { font-weight: 650; }
+    header nav a { color: var(--muted); margin-right: 14px; }
+    header nav a:hover { color: var(--text); }
+    .wrap { max-width: 920px; margin: 0 auto; padding: 14px 16px; }
+    h1 { font-size: 22px; margin: 8px 0 16px; }
+    h2 { font-size: 16px; margin: 28px 0 10px; }
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+    .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    .muted { color: var(--muted); }
+    .banner { padding: 10px 14px; border-radius: 6px; margin-bottom: 14px; border: 1px solid var(--border);
+              background: var(--surface); }
+    .banner.error { border-color: var(--bad); color: var(--bad); }
+    .banner.notice { border-color: var(--ok); color: var(--ok); }
+    .banner.warn { border-color: var(--warn); color: var(--warn); }
+    button, .button { font: inherit; padding: 8px 14px; border-radius: 6px; cursor: pointer;
+                      border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+    button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { font-weight: 600; color: var(--muted); font-size: 13px; }
+    td a { color: var(--text); }
+    .table-scroll { overflow-x: auto; }
+    .outcome { font-weight: 600; white-space: nowrap; }
+    .outcome.booked, .outcome.dry_run_ok { color: var(--ok); }
+    .outcome.no_free_court, .outcome.skipped, .outcome.missed { color: var(--warn); }
+    .outcome.failed { color: var(--bad); }
+    dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 0; }
+    dt { color: var(--muted); }
+    dd { margin: 0; }
+    pre { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 12px;
+          overflow-x: auto; font-size: 12.5px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+    img.shot { max-width: 100%; border: 1px solid var(--border); border-radius: 6px; }
+    form.prefs label { display: block; font-weight: 600; margin: 14px 0 4px; }
+    form.prefs .hint { font-weight: 400; color: var(--muted); font-size: 13px; }
+    form.prefs input[type=text], form.prefs input[type=number], form.prefs input[type=time], form.prefs textarea {
+      width: 100%; max-width: 420px; font: inherit; padding: 7px 9px; border-radius: 6px;
+      border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+    form.prefs textarea { min-height: 84px; }
+    form.prefs .check { display: flex; gap: 8px; align-items: center; font-weight: 600; margin-top: 14px; }
+    fieldset { border: 1px solid var(--border); border-radius: 8px; margin: 18px 0; padding: 4px 16px 16px; }
+    legend { font-weight: 650; padding: 0 6px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <a class="brand" href="/">Padel Booker</a>
+      <nav><a href="/">Runs</a><a href="/preferences">Preferences</a></nav>
+    </div>
+  </header>
+  <main class="wrap">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

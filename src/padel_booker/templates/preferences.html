@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Preferences · Padel Booker{% endblock %}
+{% block content %}
+<h1>Booking Preferences</h1>
+{% if errors %}
+  <div class="banner error">
+    <strong>Not saved:</strong>
+    <ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul>
+  </div>
+{% endif %}
+<p class="muted">Changes apply from the next Run; a Run in progress keeps the preferences it started with.</p>
+
+<form method="post" action="/preferences" class="prefs">
+  <fieldset>
+    <legend>What to book</legend>
+    <label for="start_time">Start time</label>
+    <input type="time" id="start_time" name="start_time" value="{{ form.start_time }}" required>
+
+    <label for="duration_hours">Duration <span class="hint">hours, in half-hour steps</span></label>
+    <input type="number" id="duration_hours" name="duration_hours" value="{{ form.duration_hours }}" step="0.5" min="0.5" max="4" required>
+
+    <label for="days_offset">Days ahead <span class="hint">Target Date = today + this many days</span></label>
+    <input type="number" id="days_offset" name="days_offset" value="{{ form.days_offset }}" min="0" max="60" required>
+  </fieldset>
+
+  <fieldset>
+    <legend>Players</legend>
+    <label for="booker_first_name">Booker's first name <span class="hint">the club account holder, always player 1</span></label>
+    <input type="text" id="booker_first_name" name="booker_first_name" value="{{ form.booker_first_name }}" required>
+
+    <label for="player_candidates">Player candidates <span class="hint">one per line, in order of preference, at least 3, names exactly as on the club site</span></label>
+    <textarea id="player_candidates" name="player_candidates" rows="6">{{ form.player_candidates }}</textarea>
+  </fieldset>
+
+  <fieldset>
+    <legend>Skip rules</legend>
+    <div class="check"><input type="checkbox" id="skip_weekends" name="skip_weekends" {% if form.skip_weekends %}checked{% endif %}><label for="skip_weekends" style="margin:0">Skip the weekend (Saturday and Sunday)</label></div>
+
+    <label for="skip_dates">Skip dates <span class="hint">one YYYY-MM-DD per line</span></label>
+    <textarea id="skip_dates" name="skip_dates">{{ form.skip_dates }}</textarea>
+
+    <label for="conditional_skip_rules">Skip weekdays <span class="hint">one per line: "Friday", "Thursday before 2026-01-01", "Thursday from 2026-03-01", "Tuesday from 2026-03-01 before 2026-06-01"</span></label>
+    <textarea id="conditional_skip_rules" name="conditional_skip_rules">{{ form.conditional_skip_rules }}</textarea>
+    <p class="muted">Dates that already have a Booking made by this app are always skipped.</p>
+  </fieldset>
+
+  <fieldset>
+    <legend>Schedule</legend>
+    <div class="check"><input type="checkbox" id="schedule_enabled" name="schedule_enabled" {% if form.schedule_enabled %}checked{% endif %}><label for="schedule_enabled" style="margin:0">Run automatically</label></div>
+
+    <label for="schedule_times">Daily times <span class="hint">HH:MM, Europe/Amsterdam, separated by commas. The club opens slots at midnight.</span></label>
+    <input type="text" id="schedule_times" name="schedule_times" value="{{ form.schedule_times }}" placeholder="00:01">
+  </fieldset>
+
+  <button type="submit" class="primary">Save</button>
+  <a class="button" href="/">Cancel</a>
+</form>
+{% endblock %}

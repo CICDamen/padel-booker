@@ -3,86 +3,58 @@
 import pytest
 from pydantic import ValidationError
 
-from padel_booker.models import BookingRequest, ConditionalSkipRule
+from padel_booker.models import BookingPreferences, ConditionalSkipRule
+
+
+VALID = {
+    "start_time": "21:30",
+    "duration_hours": 1.5,
+    "booker_first_name": "John",
+    "player_candidates": ["Ann A", "Bob B", "Cid C"],
+}
 
 
 @pytest.mark.unit
-class TestBookingRequest:
-    """Test BookingRequest model."""
+class TestBookingPreferences:
+    """Test BookingPreferences model."""
 
-    def test_valid_booking_request(self):
-        """Test creating a valid booking request."""
-        data = {
-            "start_time": "21:30",
-            "duration_hours": 1.5,
-            "booker_first_name": "John",
-            "player_candidates": ["John Doe", "Jane Smith"],
-        }
-
-        request = BookingRequest(**data)
-
-        assert request.days_offset == 28
-        assert request.login_url is None
-        assert request.start_time == "21:30"
-        assert request.duration_hours == 1.5
-        assert request.booker_first_name == "John"
-        assert request.player_candidates == ["John Doe", "Jane Smith"]
-        assert request.skip_weekends is True
-        assert request.skip_dates == []
-        assert request.conditional_skip_rules == []
+    def test_defaults(self):
+        prefs = BookingPreferences(**VALID)
+        assert prefs.days_offset == 28
+        assert prefs.skip_weekends is True
+        assert prefs.skip_dates == []
+        assert prefs.conditional_skip_rules == []
+        assert prefs.schedule_enabled is False
+        assert prefs.schedule_times == ["00:01"]
 
     def test_missing_required_fields(self):
-        """Test that missing required fields raise ValidationError."""
         with pytest.raises(ValidationError) as exc_info:
-            BookingRequest()
+            BookingPreferences()
+        field_names = {e["loc"][0] for e in exc_info.value.errors()}
+        assert {"start_time", "duration_hours", "booker_first_name", "player_candidates"} <= field_names
 
-        errors = exc_info.value.errors()
-        field_names = {e["loc"][0] for e in errors}
-        assert "start_time" in field_names
-        assert "duration_hours" in field_names
-        assert "booker_first_name" in field_names
-        assert "player_candidates" in field_names
+    def test_needs_three_player_candidates(self):
+        with pytest.raises(ValidationError):
+            BookingPreferences(**{**VALID, "player_candidates": ["Ann A", "Bob B"]})
 
-    def test_custom_days_offset(self):
-        """Test that days_offset can be set explicitly."""
-        data = {
-            "days_offset": 14,
-            "start_time": "21:30",
-            "duration_hours": 1.5,
-            "booker_first_name": "John",
-            "player_candidates": ["John Doe"],
-        }
-        request = BookingRequest(**data)
-        assert request.days_offset == 14
+    @pytest.mark.parametrize("value", ["24:00", "9:30", "21.30"])
+    def test_rejects_bad_start_time(self, value):
+        with pytest.raises(ValidationError):
+            BookingPreferences(**{**VALID, "start_time": value})
 
-    def test_login_url_override(self):
-        """Test that login_url can be set explicitly in the request."""
-        data = {
-            "login_url": "https://example.com",
-            "start_time": "21:30",
-            "duration_hours": 1.5,
-            "booker_first_name": "John",
-            "player_candidates": ["John Doe"],
-        }
-        request = BookingRequest(**data)
-        assert request.login_url == "https://example.com"
+    def test_schedule_times_sorted_and_deduplicated(self):
+        prefs = BookingPreferences(**{**VALID, "schedule_times": ["06:00", "00:01", "06:00"]})
+        assert prefs.schedule_times == ["00:01", "06:00"]
 
-    def test_skip_options(self):
-        """Test skip_weekends, skip_dates, and conditional_skip_rules fields."""
-        data = {
-            "start_time": "21:30",
-            "duration_hours": 1.5,
-            "booker_first_name": "John",
-            "player_candidates": ["John Doe"],
-            "skip_weekends": False,
-            "skip_dates": ["2025-12-25"],
-            "conditional_skip_rules": [{"weekday": 3, "before_date": "2026-01-01"}],
-        }
-        request = BookingRequest(**data)
-        assert request.skip_weekends is False
-        assert request.skip_dates == ["2025-12-25"]
-        assert len(request.conditional_skip_rules) == 1
-        assert request.conditional_skip_rules[0].weekday == 3
+    def test_rejects_bad_schedule_time(self):
+        with pytest.raises(ValidationError):
+            BookingPreferences(**{**VALID, "schedule_times": ["midnight"]})
+
+    def test_skip_dates_validated_and_sorted(self):
+        prefs = BookingPreferences(**{**VALID, "skip_dates": ["2026-12-31", "2026-12-24"]})
+        assert prefs.skip_dates == ["2026-12-24", "2026-12-31"]
+        with pytest.raises(ValidationError):
+            BookingPreferences(**{**VALID, "skip_dates": ["2026-02-30"]})
 
 
 @pytest.mark.unit
@@ -112,3 +84,7 @@ class TestConditionalSkipRule:
         rule = ConditionalSkipRule(weekday=0, before_date="2025-01-01", after_date="2026-01-01")
         assert rule.before_date == "2025-01-01"
         assert rule.after_date == "2026-01-01"
+
+    def test_weekday_must_be_0_to_6(self):
+        with pytest.raises(ValidationError):
+            ConditionalSkipRule(weekday=7)

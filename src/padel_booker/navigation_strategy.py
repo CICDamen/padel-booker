@@ -45,7 +45,6 @@ def parse_month_abbreviation(month_str: str) -> int:
 
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
-from selenium.webdriver.support.ui import Select
 from selenium.common.exceptions import NoSuchElementException, TimeoutException
 
 if TYPE_CHECKING:
@@ -183,81 +182,3 @@ class DesktopNavigationStrategy(NavigationStrategy):
                 return False
 
         wait.until(date_matches)
-
-
-class MobileNavigationStrategy(NavigationStrategy):
-    """Navigation strategy for mobile mode using form dropdowns."""
-
-    def navigate_to_date(
-        self, driver: "WebDriver", wait: "WebDriverWait", logger: "logging.Logger", target_date: str
-    ) -> None:
-        """Navigate to target date using mobile form dropdown."""
-        try:
-            logger.info("Navigating to date: %s (mobile mode)", target_date)
-
-            # Wait for the schedule form to be present
-            wait.until(EC.presence_of_element_located((By.ID, "schedule-index")))
-
-            # Find the date dropdown
-            date_select_element = driver.find_element(By.CSS_SELECTOR, "select[name='date']")
-            date_select = Select(date_select_element)
-
-            # Select the target date
-            try:
-                date_select.select_by_value(target_date)
-                logger.info("Successfully selected date %s in dropdown", target_date)
-
-                # Wait for the matrix to reload
-                time.sleep(1)
-                wait.until(EC.presence_of_element_located((By.CLASS_NAME, "matrix-container")))
-
-            except NoSuchElementException as e:
-                logger.error("Date %s not available in dropdown: %s", target_date, e)
-                # Log available dates for debugging
-                available_dates = [opt.get_attribute("value") for opt in date_select.options if opt.get_attribute("value")]
-                logger.info("Available dates: %s", available_dates)
-                raise
-
-        except (NoSuchElementException, TimeoutException) as e:
-            logger.error("Error navigating to date in mobile mode: %s", e)
-            raise
-
-    def wait_for_matrix_date(
-        self, driver: "WebDriver", wait: "WebDriverWait", logger: "logging.Logger", target_date: str
-    ) -> None:
-        """Wait until the matrix is showing the correct date (mobile mode).
-
-        In mobile mode, we check the selected value in the date dropdown.
-        """
-
-        def date_matches(driver):
-            try:
-                date_select_element = driver.find_element(By.CSS_SELECTOR, "select[name='date']")
-                date_select = Select(date_select_element)
-                selected_value = date_select.first_selected_option.get_attribute("value")
-                return selected_value == target_date
-            except (NoSuchElementException, ValueError) as e:
-                logger.warning("Error checking selected date in wait_for_matrix_date: %s", e)
-                return False
-
-        wait.until(date_matches)
-
-
-def get_navigation_strategy(device_mode: str) -> NavigationStrategy:
-    """Factory function to get the appropriate navigation strategy.
-
-    Args:
-        device_mode: Either 'mobile' or 'desktop'
-
-    Returns:
-        NavigationStrategy instance
-
-    Raises:
-        ValueError: If device_mode is not 'mobile' or 'desktop'
-    """
-    if device_mode == "mobile":
-        return MobileNavigationStrategy()
-    elif device_mode == "desktop":
-        return DesktopNavigationStrategy()
-    else:
-        raise ValueError(f"Invalid device_mode: {device_mode}. Must be 'mobile' or 'desktop'")
