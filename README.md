@@ -32,10 +32,13 @@ padel-booker/
 │   ├── models.py           # Pydantic models for API
 │   ├── booker.py           # Main booking automation logic
 │   ├── utils.py            # Utilities (driver, logging, auth, background tasks)
+│   ├── scheduler.py        # Nightly trigger (runs in the scheduler container)
 │   └── exceptions.py       # Custom exceptions
 ├── data/
-│   └── config.example.json # Booking policy config template (copy to config.json)
+│   ├── config.example.json  # Booking policy config template (copy to config.json)
+│   └── request.example.json # Nightly booking request template (copy to request.json)
 ├── Dockerfile              # Container configuration
+├── docker-compose.yml      # API + nightly scheduler for self-hosting
 ├── pyproject.toml          # Project metadata & dependencies
 └── README.md               # This file
 ```
@@ -69,6 +72,43 @@ padel-booker/
      -e ENABLE_BOOKING=true \
      padel-booker
    ```
+
+### 🌙 Nightly booking on a home server (docker compose)
+
+`docker-compose.yml` runs two containers from the same image:
+
+- **booker** – the API (bound to `127.0.0.1:8080`)
+- **scheduler** – fires every day at **00:01 Europe/Amsterdam** (DST-aware), POSTs `data/request.json` to the API, waits for the result and logs it
+
+1. **Configure secrets and the booking request:**
+   ```bash
+   cp .env.example .env                           # fill in credentials
+   cp data/request.example.json data/request.json # your players, time, skip rules
+   ```
+   Set `ENABLE_BOOKING=true` in `.env` once you're happy with dry runs.
+
+2. **Start it:**
+   ```bash
+   docker compose up -d --build
+   ```
+   The `restart: unless-stopped` policy brings both containers back after a reboot, as long as Docker itself starts on boot (`sudo systemctl enable docker`).
+
+3. **Test it right now instead of waiting for midnight:**
+   ```bash
+   docker compose exec scheduler uv run python -m padel_booker.scheduler --once
+   ```
+
+4. **Check the logs:**
+   ```bash
+   docker compose logs -f scheduler   # "Next booking run at ..." and each night's outcome
+   docker compose logs -f booker      # detailed Selenium output
+   ```
+
+`data/request.json` is re-read on every run, so edits take effect the next night without a restart. Change the time or timezone with `SCHEDULE_TIME` / `SCHEDULE_TZ` in `docker-compose.yml`.
+
+> **Timezone matters:** the API computes the target date from the container's local "today". The image sets `TZ=Europe/Amsterdam`; without it a 00:01 trigger would see UTC (still the previous day) and book one day too early.
+
+The server's clock must be accurate (NTP), since the booking slot opens at midnight.
 
 ### 🐍 Local Development
 
