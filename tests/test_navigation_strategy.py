@@ -1,89 +1,13 @@
 """Unit tests for navigation strategies."""
 
 import pytest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 from padel_booker.navigation_strategy import (
     NavigationStrategy,
     DesktopNavigationStrategy,
-    MobileNavigationStrategy,
-    get_navigation_strategy,
     parse_month_abbreviation,
 )
-
-
-@pytest.mark.unit
-class TestNavigationStrategyFactory:
-    """Test the navigation strategy factory function."""
-
-    def test_get_mobile_strategy(self):
-        """Test factory returns MobileNavigationStrategy for 'mobile'."""
-        strategy = get_navigation_strategy("mobile")
-        assert isinstance(strategy, MobileNavigationStrategy)
-
-    def test_get_desktop_strategy(self):
-        """Test factory returns DesktopNavigationStrategy for 'desktop'."""
-        strategy = get_navigation_strategy("desktop")
-        assert isinstance(strategy, DesktopNavigationStrategy)
-
-    def test_invalid_mode_raises_error(self):
-        """Test factory raises ValueError for invalid mode."""
-        with pytest.raises(ValueError, match="Invalid device_mode"):
-            get_navigation_strategy("invalid")
-
-
-@pytest.mark.unit
-class TestMobileNavigationStrategy:
-    """Test MobileNavigationStrategy."""
-
-    def test_navigate_to_date_success(self):
-        """Test successful date navigation in mobile mode."""
-        strategy = MobileNavigationStrategy()
-
-        # Mock driver and wait
-        mock_driver = Mock()
-        mock_wait = Mock()
-        mock_logger = Mock()
-
-        # Mock form and select element
-        mock_select_element = Mock()
-        mock_select = Mock()
-
-        with patch("padel_booker.navigation_strategy.Select", return_value=mock_select):
-            mock_driver.find_element.return_value = mock_select_element
-
-            # Call navigate_to_date
-            strategy.navigate_to_date(mock_driver, mock_wait, mock_logger, "2025-12-01")
-
-            # Verify select was called with correct date
-            mock_select.select_by_value.assert_called_once_with("2025-12-01")
-
-    def test_wait_for_matrix_date(self):
-        """Test waiting for matrix date in mobile mode."""
-        strategy = MobileNavigationStrategy()
-
-        mock_driver = Mock()
-        mock_wait = Mock()
-        mock_logger = Mock()
-
-        # Mock the select element
-        mock_select_element = Mock()
-        mock_select = Mock()
-        mock_option = Mock()
-        mock_option.get_attribute.return_value = "2025-12-01"
-        mock_select.first_selected_option = mock_option
-
-        with patch("padel_booker.navigation_strategy.Select", return_value=mock_select):
-            mock_driver.find_element.return_value = mock_select_element
-
-            # Mock wait.until to call the condition immediately
-            def call_condition(condition):
-                return condition(mock_driver)
-
-            mock_wait.until.side_effect = call_condition
-
-            # Should not raise
-            strategy.wait_for_matrix_date(mock_driver, mock_wait, mock_logger, "2025-12-01")
 
 
 @pytest.mark.unit
@@ -160,13 +84,6 @@ class TestDesktopNavigationStrategy:
 @pytest.mark.unit
 class TestNavigationStrategyInterface:
     """Test that strategies implement the NavigationStrategy interface."""
-
-    def test_mobile_strategy_implements_interface(self):
-        """Test MobileNavigationStrategy implements all required methods."""
-        strategy = MobileNavigationStrategy()
-        assert isinstance(strategy, NavigationStrategy)
-        assert hasattr(strategy, 'navigate_to_date')
-        assert hasattr(strategy, 'wait_for_matrix_date')
 
     def test_desktop_strategy_implements_interface(self):
         """Test DesktopNavigationStrategy implements all required methods."""

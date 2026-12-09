@@ -147,39 +147,6 @@ class PadelBooker:
 
         return selected
 
-    def make_booking(
-        self, slot_element: Any, guest_details: dict[str, str]
-    ) -> dict[str, Any]:
-        """Makes a booking for the selected time slot."""
-        try:
-            self.logger.info("Making booking...")
-            slot_element.click()
-            self.wait.until(EC.presence_of_element_located((By.ID, "booking-form")))
-
-            self.driver.find_element(By.ID, "guest-name").send_keys(
-                guest_details["name"]
-            )
-            self.driver.find_element(By.ID, "email").send_keys(guest_details["email"])
-            self.driver.find_element(By.ID, "phone").send_keys(guest_details["phone"])
-            self.driver.find_element(By.ID, "confirm-booking").click()
-
-            self.wait.until(
-                EC.presence_of_element_located((By.CLASS_NAME, "booking-confirmed"))
-            )
-            confirmation_number = self.driver.find_element(
-                By.CLASS_NAME, "confirmation-number"
-            ).text
-            self.logger.info("Booking confirmed: %s", confirmation_number)
-
-            return {
-                "status": "success",
-                "confirmation_number": confirmation_number,
-                "timestamp": datetime.now().isoformat(),
-            }
-        except (NoSuchElementException, TimeoutException) as e:
-            self.logger.error("Booking failed: %s", str(e))
-            return {"status": "error", "message": str(e)}
-
     def go_to_date(self, target_date: str):
         """Navigates to the target date (format: YYYY-MM-DD).
 

@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from . import schedule, store
-from .models import BookingPreferences, BookingRequest, RunOutcome, RunTrigger
+from .models import RunOutcome, RunTrigger
 from .runner import start_run
 from .utils import authenticate_user, setup_logging
 from .web import router as web_router
@@ -84,64 +84,6 @@ async def run_screenshot(run_id: int):
     if run is None or not run.screenshot:
         raise HTTPException(status_code=404, detail="No screenshot for this Run")
     return FileResponse(store.screenshot_dir() / run.screenshot, media_type="image/png")
-
-
-# --- Legacy API: kept until the homelab CronJob (padel_booker.scheduler --once) is retired ---
-
-
-@app.post("/api/book", dependencies=[Depends(authenticate_user)])
-async def book_court(request: BookingRequest):
-    """Deprecated: start a Run from preferences in the request body. Use POST /api/runs."""
-    if not os.getenv("BOOKER_USERNAME") or not os.getenv("BOOKER_PASSWORD"):
-        raise HTTPException(
-            status_code=500,
-            detail="BOOKER_USERNAME and BOOKER_PASSWORD environment variables must be set",
-        )
-    login_url = request.login_url or os.getenv("BOOKING_LOGIN_URL")
-    if not login_url:
-        raise HTTPException(
-            status_code=400,
-            detail="login_url must be provided in the request or via BOOKING_LOGIN_URL environment variable",
-        )
-
-    # The body may predate today's validation rules, so store it as given.
-    prefs = BookingPreferences.model_construct(
-        **request.model_dump(exclude={"login_url"}),
-        schedule_enabled=False,
-        schedule_times=[],
-    )
-    try:
-        run_id = start_run(RunTrigger.LEGACY_API.value, prefs, login_url=login_url)
-    except store.RunInProgress:
-        raise HTTPException(status_code=400, detail="Booking already in progress")
-    run = store.get_run(run_id)
-    return {
-        "status": "started",
-        "message": f"Booking process started for {run.target_date}",
-        "started_at": run.started_at,
-        "booking_date": run.target_date,
-    }
-
-
-@app.get("/api/status", dependencies=[Depends(authenticate_user)])
-async def get_booking_status():
-    """Deprecated: the latest Run in the old {running, result, started_at} shape. Use GET /api/runs."""
-    runs = store.list_runs(limit=1)
-    if not runs:
-        return {"running": False, "result": None, "started_at": None}
-    run = runs[0]
-    if run.status == "running":
-        return {"running": True, "result": None, "started_at": run.started_at}
-    if run.outcome in (RunOutcome.BOOKED.value, RunOutcome.DRY_RUN_OK.value):
-        result = {
-            "status": "success",
-            "message": run.message,
-            "players": run.players,
-            "booking_date": run.booking_date,
-        }
-    else:
-        result = {"status": "error", "message": run.message}
-    return {"running": False, "result": result, "started_at": run.started_at}
 
 
 if __name__ == "__main__":

@@ -42,8 +42,6 @@ def start_run(
     preferences: BookingPreferences,
     dry_run: bool = False,
     scheduled_for: Optional[str] = None,
-    login_url: Optional[str] = None,
-    spawn: Callable[[Callable[[], None]], None] | None = None,
 ) -> int:
     """Start a Run in the background and return its id.
 
@@ -55,9 +53,9 @@ def start_run(
     run_id = store.start_run(trigger, dry_run, preferences, target_date, scheduled_for)
 
     def work() -> None:
-        execute_run(run_id, preferences, dry_run, target_date, login_url)
+        execute_run(run_id, preferences, dry_run, target_date)
 
-    (spawn or _spawn_thread)(work)
+    _spawn_thread(work)
     return run_id
 
 
@@ -70,7 +68,6 @@ def execute_run(
     preferences: BookingPreferences,
     dry_run: bool,
     target_date: str,
-    login_url: Optional[str] = None,
 ) -> None:
     """Drive the booking site for one Run and record how it ended. Never raises."""
     capture = _ThreadLogCapture(threading.get_ident())
@@ -79,7 +76,7 @@ def execute_run(
     if root.level > logging.INFO or root.level == logging.NOTSET:
         root.setLevel(logging.INFO)
     try:
-        _execute(run_id, preferences, dry_run, target_date, login_url, capture)
+        _execute(run_id, preferences, dry_run, target_date, capture)
     except Exception as e:  # last resort: a Run must always end up finished
         logger.exception("Run %s crashed", run_id)
         store.finish_run(run_id, RunOutcome.FAILED, f"Error: {e}", log=capture.text())
@@ -87,12 +84,12 @@ def execute_run(
         root.removeHandler(capture)
 
 
-def _execute(run_id, preferences, dry_run, target_date, login_url, capture) -> None:
+def _execute(run_id, preferences, dry_run, target_date, capture) -> None:
     from .booker import PadelBooker
 
     username = os.getenv("BOOKER_USERNAME")
     password = os.getenv("BOOKER_PASSWORD")
-    login_url = login_url or os.getenv("BOOKING_LOGIN_URL")
+    login_url = os.getenv("BOOKING_LOGIN_URL")
     if not username or not password or not login_url:
         store.finish_run(
             run_id,

@@ -39,7 +39,6 @@ OUTCOME_LABELS = {
 TRIGGER_LABELS = {
     RunTrigger.MANUAL.value: "Manual",
     RunTrigger.SCHEDULED.value: "Scheduled",
-    RunTrigger.LEGACY_API.value: "API (legacy)",
 }
 templates.env.globals.update(
     outcome_label=lambda o: OUTCOME_LABELS.get(o, o or "Running"),

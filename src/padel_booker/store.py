@@ -12,8 +12,6 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Iterator, Optional
 
-from pydantic import ValidationError
-
 from .models import BookingPreferences, Run, RunOutcome
 
 SCHEMA = """
@@ -251,18 +249,12 @@ def _row_to_run(row: sqlite3.Row) -> Run:
     data = dict(row)
     data["dry_run"] = bool(data["dry_run"])
     data["players"] = json.loads(data["players"]) if data["players"] else None
-    data["preferences"] = _load_snapshot(data["preferences"])
+    data["preferences"] = (
+        BookingPreferences.model_validate_json(data["preferences"])
+        if data["preferences"]
+        else None
+    )
     return Run(**data)
-
-
-def _load_snapshot(raw: Optional[str]) -> Optional[BookingPreferences]:
-    """A Run's preferences snapshot; legacy /api/book bodies may not pass today's validation."""
-    if not raw:
-        return None
-    try:
-        return BookingPreferences.model_validate_json(raw)
-    except ValidationError:
-        return BookingPreferences.model_construct(**json.loads(raw))
 
 
 def get_run(run_id: int) -> Optional[Run]:

@@ -32,7 +32,7 @@ Why the app schedules itself instead of using a CronJob: [docs/adr/0001-in-app-s
 ```
 padel-booker/
 ├── src/padel_booker/
-│   ├── api.py               # FastAPI app: JSON API, legacy endpoints, lifespan (store + Schedule)
+│   ├── api.py               # FastAPI app: JSON API, lifespan (store + Schedule)
 │   ├── web.py               # Web UI routes and the preferences form
 │   ├── templates/           # Jinja2 templates for the UI
 │   ├── runner.py            # Starts and executes Runs (log capture, screenshots, outcomes)
@@ -43,7 +43,7 @@ padel-booker/
 │   ├── navigation_strategy.py
 │   ├── models.py            # Pydantic models
 │   ├── utils.py             # Driver setup, logging, auth
-│   └── scheduler.py         # Deprecated: external trigger for the old CronJob, removed after cutover
+│   └── exceptions.py
 ├── GLOSSARY.md
 ├── docs/adr/
 ├── Dockerfile
@@ -110,11 +110,6 @@ Basic auth on everything except `/health`.
 | `POST /api/runs` | Start a Run from the stored Booking Preferences. Optional body `{"dry_run": true}`. `409` if a Run is in progress, `400` if no preferences are saved |
 | `GET /api/runs?limit=50` | Run history, newest first |
 | `GET /api/runs/{id}` | One Run, including its preferences snapshot and log |
-| `POST /api/book` | **Deprecated**: start a Run from preferences in the body (old request format) |
-| `GET /api/status` | **Deprecated**: the latest Run in the old `{running, result, started_at}` shape |
-
-The deprecated endpoints exist only for the homelab CronJob (`python -m padel_booker.scheduler --once`) until it is
-retired; they record their Runs in the same history.
 
 ```bash
 curl -u admin:secret -X POST http://localhost:8080/api/runs -H 'Content-Type: application/json' -d '{"dry_run": true}'
@@ -129,9 +124,8 @@ The project uses pytest with comprehensive test coverage across all modules.
 
 ### Test Summary
 
-**81 tests total:**
-- **79 unit tests** (fast, no browser, mocked) - ~4s
-- **2 integration tests** (requires browser and credentials) - ~varies
+- **Unit tests** (`-m unit`): fast, no browser, everything mocked
+- **2 integration tests** (`-m integration`): real browser and club credentials
 
 ### Running Tests
 
@@ -168,13 +162,16 @@ uv run pytest tests/test_utils.py
 tests/
 ├── __init__.py
 ├── conftest.py                           # Pytest fixtures and configuration
-├── test_api.py                           # FastAPI endpoint tests (12 tests)
-├── test_booker.py                        # PadelBooker class tests (22 tests)
-├── test_integration_booking_flow.py      # Integration tests (2 tests)
-├── test_exceptions.py                    # Custom exception tests (6 tests)
-├── test_models.py                        # Pydantic model tests (11 tests)
-├── test_navigation_strategy.py           # Navigation strategy tests (15 tests)
-└── test_utils.py                         # Utility function tests (13 tests)
+├── test_api.py                           # JSON API
+├── test_web.py                           # Web UI pages and the preferences form
+├── test_runner.py                        # Executing a Run against a mocked browser
+├── test_schedule.py                      # In-app Schedule (grace, missed, skipped)
+├── test_store.py                         # SQLite store
+├── test_booker.py                        # PadelBooker (slot search, players, skip rules)
+├── test_navigation_strategy.py           # Calendar navigation
+├── test_models.py                        # Pydantic models
+├── test_utils.py                         # Driver setup, logging, auth
+└── test_integration_booking_flow.py      # Real browser + credentials
 ```
 
 ### Integration Tests
@@ -192,12 +189,13 @@ Integration tests require:
 
 ### Test Coverage by Module
 
-- **api.py**: Endpoint authentication, booking flow, status checks
-- **booker.py**: Initialization, slot finding, player selection, context manager, backwards day search
-- **models.py**: Pydantic validation, field requirements
-- **utils.py**: Driver setup, logging, authentication, booking enabled flag
-- **navigation_strategy.py**: Desktop navigation strategies, factory pattern
-- **exceptions.py**: Custom exception behavior and inheritance
+- **api.py / web.py**: authentication, Runs API, UI pages, preferences form parsing
+- **runner.py**: Run outcomes, Dry Run, screenshots, log capture, already-booked dates skipped
+- **schedule.py**: Schedule times, grace window, missed and skipped Runs, DST
+- **store.py**: one-Run-at-a-time guard, one Run per Schedule time, retention
+- **booker.py**: slot finding, player selection, backwards day search, skip rules
+- **models.py**: preference validation
+- **navigation_strategy.py**: desktop calendar navigation, Dutch month names
 
 ### Configuration
 

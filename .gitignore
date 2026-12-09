@@ -13,12 +13,6 @@ wheels/
 # IDE files
 .idea/
 
-# Local booking config (use data/config.example.json as template)
-data/config.json
-
-# Local booking request for the nightly scheduler (use data/request.example.json as template)
-data/request.json
-
 # Booking Preferences and Run history (SQLite) and screenshots
 data/*.sqlite3*
 data/screenshots/

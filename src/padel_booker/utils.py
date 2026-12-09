@@ -1,10 +1,8 @@
 """Utility functions for the booking automation."""
 
 import logging
-import json
 import os
 import secrets
-from pathlib import Path
 
 from fastapi import HTTPException, Depends, status
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
@@ -68,25 +66,6 @@ def setup_logging(name=None) -> logging.Logger:
         level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
     )
     return logging.getLogger(name or __name__)
-
-
-def load_config(config_path: str | None = None) -> dict:
-    """Loads configuration from a JSON file.
-
-    Args:
-        config_path: Path to the configuration file.
-        Defaults to 'data/config.json' relative to project root.
-    """
-    try:
-        if config_path is None:
-            project_root = Path(__file__).parent.parent.resolve()
-            config_path = project_root / "data" / "config.json"
-        else:
-            config_path = Path(config_path)
-        with open(config_path, "r", encoding="utf-8") as file:
-            return json.load(file)
-    except Exception as e:
-        raise RuntimeError(f"Failed to load config from {config_path}: {e}") from e
 
 
 def authenticate_user(credentials: HTTPBasicCredentials = Depends(security)):

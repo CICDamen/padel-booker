@@ -1,4 +1,4 @@
-"""Pydantic models for the Padel Booker API."""
+"""Pydantic models: Booking Preferences and Runs."""
 
 import re
 from datetime import date
@@ -23,18 +23,6 @@ class ConditionalSkipRule(BaseModel):
     weekday: int = Field(ge=0, le=6)
     before_date: Optional[str] = None
     after_date: Optional[str] = None
-
-
-class BookingRequest(BaseModel):
-    days_offset: int = Field(default=28, ge=0, description="Days from today to target booking date")
-    login_url: Optional[str] = Field(default=None, description="Booking platform URL. Falls back to BOOKING_LOGIN_URL env var if not set.")
-    start_time: str
-    duration_hours: float
-    booker_first_name: str
-    player_candidates: List[str]
-    skip_weekends: bool = True
-    skip_dates: List[str] = Field(default_factory=list)
-    conditional_skip_rules: List[ConditionalSkipRule] = Field(default_factory=list)
 
 
 TIME_PATTERN = r"^([01]\d|2[0-3]):[0-5]\d$"
@@ -90,8 +78,6 @@ class RunOutcome(str, Enum):
 class RunTrigger(str, Enum):
     MANUAL = "manual"
     SCHEDULED = "scheduled"
-    # The pre-UI POST /api/book endpoint, kept until the homelab CronJob is retired.
-    LEGACY_API = "api"
 
 
 class Run(BaseModel):
