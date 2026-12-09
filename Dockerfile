@@ -9,6 +9,7 @@ RUN apt-get update -o Acquire::Check-Valid-Until=false -o Acquire::Check-Date=fa
     curl \
     chromium \
     chromium-driver \
+    tzdata \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* \
     && rm -rf /var/cache/apt/archives/* \
@@ -30,6 +31,8 @@ RUN uv sync --frozen
 
 # Set Python path and Chrome options for headless operation
 ENV PYTHONPATH=/app
+# Local timezone: the API computes the booking date from local "today"
+ENV TZ=Europe/Amsterdam
 ENV CHROME_OPTIONS="--headless --no-sandbox --disable-dev-shm-usage --disable-gpu"
 ENV CHROMEDRIVER_PATH="/usr/bin/chromedriver"
 
