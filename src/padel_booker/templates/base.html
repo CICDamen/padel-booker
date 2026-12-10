@@ -9,11 +9,17 @@
     :root {
       --bg: #f7f7f5; --surface: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --border: #deded9;
       --accent: #1f6f4a; --accent-text: #ffffff; --ok: #1f6f4a; --warn: #9a6400; --bad: #b3261e;
+      --row-hover: #eef4f0; --grid: #ecece8; --axis: #c2c2bd;
+      --c-booked: #1f8a55; --c-dry_run_ok: #4f86d0; --c-no_free_court: #e0a020;
+      --c-skipped: #8a8a84; --c-failed: #d23f3a; --c-duration: #4f86d0;
     }
     @media (prefers-color-scheme: dark) {
       :root {
         --bg: #161615; --surface: #1f1f1d; --text: #ececea; --muted: #a0a09a; --border: #34342f;
         --accent: #4fb586; --accent-text: #0d1f16; --ok: #4fb586; --warn: #e0a640; --bad: #f2867e;
+        --row-hover: #26302a; --grid: #2c2c29; --axis: #474743;
+        --c-booked: #4fb586; --c-dry_run_ok: #5b8fd6; --c-no_free_court: #c08826;
+        --c-skipped: #66665f; --c-failed: #f0706a; --c-duration: #5b8fd6;
       }
     }
     * { box-sizing: border-box; }
@@ -45,6 +51,41 @@
     th { font-weight: 600; color: var(--muted); font-size: 13px; }
     td a { color: var(--text); }
     .table-scroll { overflow-x: auto; }
+    /* Whole row opens the Run: the id link stretches over the row. */
+    tr.clickable { position: relative; cursor: pointer; }
+    tr.clickable:hover td, tr.clickable:focus-within td { background: var(--row-hover); }
+    tr.clickable a.row-link { text-decoration: none; font-weight: 600; }
+    tr.clickable a.row-link::after { content: ""; position: absolute; inset: 0; }
+    tr.clickable a.row-link:focus-visible { outline: none; }
+    tr.clickable:has(a.row-link:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+    /* Charts */
+    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+    .tile .label { color: var(--muted); font-size: 13px; }
+    .tile .value { font-size: 26px; font-weight: 600; line-height: 1.2; }
+    .tile .sub { color: var(--muted); font-size: 12.5px; }
+    .charts { display: grid; gap: 12px; margin-top: 12px; }
+    .chart h3 { font-size: 14px; margin: 0 0 2px; }
+    .chart .sub { color: var(--muted); font-size: 12.5px; margin-bottom: 8px; }
+    .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+    .chart svg text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+    .chart .grid { stroke: var(--grid); stroke-width: 1; }
+    .chart .axis { stroke: var(--axis); stroke-width: 1; }
+    .chart .hit { fill: transparent; }
+    .chart .col:hover .hit { fill: var(--row-hover); }
+    .chart a .hit { cursor: pointer; }
+    .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; margin-top: 8px; }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+    .seg-bar { display: flex; gap: 2px; height: 28px; }
+    .seg-bar div { border-radius: 4px; min-width: 2px; color: #fff; font-size: 12px; font-weight: 600;
+                   padding: 0 6px; display: flex; align-items: center; white-space: nowrap; }
+    .seg-bar div.no_free_court { color: #0b0b0b; }
+    .fill-booked { fill: var(--c-booked); } .bg-booked { background: var(--c-booked); }
+    .fill-dry_run_ok { fill: var(--c-dry_run_ok); } .bg-dry_run_ok { background: var(--c-dry_run_ok); }
+    .fill-no_free_court { fill: var(--c-no_free_court); } .bg-no_free_court { background: var(--c-no_free_court); }
+    .fill-skipped { fill: var(--c-skipped); } .bg-skipped { background: var(--c-skipped); }
+    .fill-failed { fill: var(--c-failed); } .bg-failed { background: var(--c-failed); }
+    .fill-duration { fill: var(--c-duration); }
     .outcome { font-weight: 600; white-space: nowrap; }
     .outcome.booked, .outcome.dry_run_ok { color: var(--ok); }
     .outcome.no_free_court, .outcome.skipped, .outcome.missed { color: var(--warn); }

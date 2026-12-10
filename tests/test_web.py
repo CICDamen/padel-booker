@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from padel_booker import store
 from padel_booker.api import app
-from padel_booker.models import ConditionalSkipRule
+from padel_booker.models import ConditionalSkipRule, RunOutcome
 from padel_booker.web import format_skip_rules, parse_skip_rules
 
 AUTH = ("admin", "secret")
@@ -124,3 +124,18 @@ class TestSkipRuleText:
     def test_rejects_unreadable_lines(self, line):
         with pytest.raises(ValueError):
             parse_skip_rules(line)
+
+
+@pytest.mark.unit
+class TestDashboardCharts:
+    def test_charts_and_clickable_rows(self, client, prefs):
+        run_id = store.start_run("manual", False, prefs, "2027-01-07")
+        store.finish_run(run_id, RunOutcome.BOOKED, "ok", booking_date="2027-01-07")
+        text = client.get("/", auth=AUTH).text
+        assert "Runs per day" in text
+        assert "Booking success" in text
+        assert 'class="clickable"' in text
+        assert f'href="/runs/{run_id}"' in text
+
+    def test_no_charts_without_runs(self, client):
+        assert "Runs per day" not in client.get("/", auth=AUTH).text

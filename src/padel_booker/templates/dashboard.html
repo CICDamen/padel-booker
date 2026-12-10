@@ -34,6 +34,87 @@
   </div>
 </div>
 
+{% macro column_chart(chart, label) %}
+<svg viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img" aria-label="{{ label }}">
+  {% for y, text in chart.y_ticks %}
+    <line class="{{ 'axis' if loop.first else 'grid' }}" x1="{{ chart.left }}" x2="{{ chart.right_edge }}" y1="{{ y }}" y2="{{ y }}"/>
+    <text x="{{ chart.left - 6 }}" y="{{ y + 4 }}" text-anchor="end">{{ text }}</text>
+  {% endfor %}
+  {% for x, text in chart.x_ticks %}
+    <text x="{{ x }}" y="{{ chart.baseline + 15 }}" text-anchor="middle">{{ text }}</text>
+  {% endfor %}
+  {% for col in chart.columns %}
+    {% if col.hit.href %}<a href="{{ col.hit.href }}">{% endif %}
+    <g class="col">
+      <title>{{ col.title }}</title>
+      <rect class="hit" x="{{ col.hit.x }}" y="{{ col.hit.y }}" width="{{ col.hit.w }}" height="{{ col.hit.h }}"/>
+      {% for b in col.bars %}
+        <rect class="fill-{{ b.cls }}" x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="{{ 2 if b.h > 4 else 0 }}"/>
+      {% endfor %}
+    </g>
+    {% if col.hit.href %}</a>{% endif %}
+  {% endfor %}
+</svg>
+{% endmacro %}
+
+{% if stats.summary.runs %}
+<h2>Last {{ stats.mix_days }} days</h2>
+<div class="tiles">
+  <div class="card tile">
+    <div class="label">Courts booked</div>
+    <div class="value">{{ stats.summary.booked }}</div>
+    <div class="sub">real Runs only</div>
+  </div>
+  <div class="card tile">
+    <div class="label">Booking success</div>
+    <div class="value">{{ stats.summary.success_rate ~ "%" if stats.summary.success_rate is not none else "—" }}</div>
+    <div class="sub">{{ stats.summary.booked }} of {{ stats.summary.attempts }} real attempts</div>
+  </div>
+  <div class="card tile">
+    <div class="label">Runs</div>
+    <div class="value">{{ stats.summary.runs }}</div>
+    <div class="sub">incl. dry runs, skipped and missed</div>
+  </div>
+  <div class="card tile">
+    <div class="label">Median run time</div>
+    <div class="value">{{ stats.summary.median_duration or "—" }}</div>
+    <div class="sub">start to finish</div>
+  </div>
+</div>
+
+<div class="charts">
+  <div class="card chart">
+    <h3>Outcomes</h3>
+    <div class="sub">Share of {{ stats.summary.runs }} Runs</div>
+    <div class="seg-bar" role="img" aria-label="Outcomes: {% for s in stats.mix %}{{ s.label }} {{ s.count }}{{ ', ' if not loop.last }}{% endfor %}">
+      {% for s in stats.mix %}
+        <div class="bg-{{ s.key }} {{ s.key }}" style="flex: {{ s.count }} 1 0" title="{{ s.label }}: {{ s.count }} ({{ s.share | round | int }}%)">{% if s.share >= 12 %}{{ s.share | round | int }}%{% endif %}</div>
+      {% endfor %}
+    </div>
+    <div class="legend">
+      {% for s in stats.mix %}<span><i class="swatch bg-{{ s.key }}"></i>{{ s.label }} {{ s.count }}</span>{% endfor %}
+    </div>
+  </div>
+
+  <div class="card chart">
+    <h3>Runs per day</h3>
+    <div class="sub">Last {{ stats.days }} days, by outcome · hover a day for details</div>
+    {{ column_chart(stats.daily, "Runs per day over the last " ~ stats.days ~ " days, stacked by outcome") }}
+    <div class="legend">
+      {% for key, label in stats.groups %}<span><i class="swatch bg-{{ key }}"></i>{{ label }}</span>{% endfor %}
+    </div>
+  </div>
+
+  {% if stats.durations %}
+  <div class="card chart">
+    <h3>Run time</h3>
+    <div class="sub">Most recent Runs, start to finish · click a bar to open the Run</div>
+    {{ column_chart(stats.durations, "How long each recent Run took") }}
+  </div>
+  {% endif %}
+</div>
+{% endif %}
+
 <h2>Runs</h2>
 {% if runs %}
 <div class="table-scroll">
@@ -41,8 +122,8 @@
   <thead><tr><th>#</th><th>Started</th><th>Trigger</th><th>Outcome</th><th>Booking</th></tr></thead>
   <tbody>
   {% for run in runs %}
-    <tr>
-      <td><a href="/runs/{{ run.id }}">{{ run.id }}</a></td>
+    <tr class="clickable">
+      <td><a class="row-link" href="/runs/{{ run.id }}" aria-label="Open Run {{ run.id }}">{{ run.id }}</a></td>
       <td>{{ run.started_at[:16].replace("T", " ") }}</td>
       <td>{{ trigger_label(run.trigger) }}{% if run.dry_run %} · dry run{% endif %}</td>
       <td><span class="outcome {{ run.outcome or '' }}">{{ outcome_label(run.outcome) }}</span></td>
