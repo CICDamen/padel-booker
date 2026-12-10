@@ -271,6 +271,15 @@ def list_runs(limit: int = 50) -> list[Run]:
     return [_row_to_run(r) for r in rows]
 
 
+def runs_since(day: date) -> list[Run]:
+    """Runs started on or after this date, oldest first."""
+    with connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM runs WHERE started_at >= ? ORDER BY id", (day.isoformat(),)
+        ).fetchall()
+    return [_row_to_run(r) for r in rows]
+
+
 def running_run() -> Optional[Run]:
     with connect() as conn:
         row = conn.execute("SELECT * FROM runs WHERE status = 'running'").fetchone()

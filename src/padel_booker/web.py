@@ -1,7 +1,7 @@
 """Server-rendered web UI: dashboard, Run detail and the Booking Preferences form."""
 
 import re
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Optional
 from urllib.parse import quote
@@ -11,7 +11,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 
-from . import schedule, store
+from . import schedule, stats, store
+from .clock import today
 from .models import BookingPreferences, ConditionalSkipRule, RunOutcome, RunTrigger
 from .runner import start_run
 from .utils import authenticate_user, is_booking_enabled
@@ -106,6 +107,7 @@ async def dashboard(
 ):
     prefs = store.get_preferences()
     running = store.running_run()
+    since = today() - timedelta(days=stats.MIX_DAYS - 1)
     return templates.TemplateResponse(
         request,
         "dashboard.html",
@@ -117,6 +119,7 @@ async def dashboard(
             "booking_enabled": is_booking_enabled(),
             "error": error,
             "notice": notice,
+            "stats": stats.dashboard_stats(store.runs_since(since), today()),
         },
     )
 
