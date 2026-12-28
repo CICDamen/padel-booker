@@ -6,6 +6,7 @@ handlers, the Run worker thread and the schedule thread never share one.
 
 import json
 import os
+import shutil
 import sqlite3
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
@@ -38,8 +39,7 @@ CREATE TABLE IF NOT EXISTS runs (
     start_time TEXT,
     end_time TEXT,
     players TEXT,
-    log TEXT,
-    screenshot TEXT
+    log TEXT
 );
 -- At most one Run in progress, enforced by the database rather than a flag in memory.
 CREATE UNIQUE INDEX IF NOT EXISTS one_running_run ON runs(status) WHERE status = 'running';
@@ -66,10 +66,6 @@ def db_path() -> Path:
     return data_dir() / "padel-booker.sqlite3"
 
 
-def screenshot_dir() -> Path:
-    return data_dir() / "screenshots"
-
-
 @contextmanager
 def connect() -> Iterator[sqlite3.Connection]:
     conn = sqlite3.connect(db_path(), timeout=10)
@@ -84,10 +80,10 @@ def connect() -> Iterator[sqlite3.Connection]:
 def init() -> None:
     """Create the database and mark Runs cut off by a restart as failed."""
     data_dir().mkdir(parents=True, exist_ok=True)
-    screenshot_dir().mkdir(parents=True, exist_ok=True)
     with connect() as conn:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript(SCHEMA)
+        _drop_screenshots(conn)
         conn.execute(
             "UPDATE runs SET status = 'finished', outcome = ?, message = ?, finished_at = ? "
             "WHERE status = 'running'",
@@ -97,6 +93,14 @@ def init() -> None:
                 _now(),
             ),
         )
+
+
+def _drop_screenshots(conn: sqlite3.Connection) -> None:
+    """Runs keep no screenshots: drop the column and folder if a database still has them."""
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(runs)")}
+    if "screenshot" in columns:
+        conn.execute("ALTER TABLE runs DROP COLUMN screenshot")
+    shutil.rmtree(data_dir() / "screenshots", ignore_errors=True)
 
 
 def _now() -> str:
@@ -224,12 +228,11 @@ def finish_run(
     end_time: Optional[str] = None,
     players: Optional[list[str]] = None,
     log: str = "",
-    screenshot: Optional[str] = None,
 ) -> None:
     with connect() as conn:
         conn.execute(
             "UPDATE runs SET status = 'finished', outcome = ?, message = ?, finished_at = ?, booking_date = ?, "
-            "court = ?, end_time = ?, players = ?, log = ?, screenshot = ? WHERE id = ?",
+            "court = ?, end_time = ?, players = ?, log = ? WHERE id = ?",
             (
                 outcome.value,
                 message,
@@ -239,7 +242,6 @@ def finish_run(
                 end_time,
                 json.dumps(players) if players is not None else None,
                 log,
-                screenshot,
                 run_id,
             ),
         )
@@ -271,11 +273,20 @@ def list_runs(limit: int = 50) -> list[Run]:
     return [_row_to_run(r) for r in rows]
 
 
+# Everything but the log and the Preferences snapshot: what lists and charts need.
+SUMMARY_COLUMNS = (
+    "id, trigger, dry_run, status, outcome, message, scheduled_for, started_at, finished_at, "
+    "target_date, booking_date, court, start_time, end_time, players"
+)
+
+
 def runs_since(day: date) -> list[Run]:
-    """Runs started on or after this date, oldest first."""
+    """Runs started on or after this date, oldest first, without their log or Preferences."""
     with connect() as conn:
         rows = conn.execute(
-            "SELECT * FROM runs WHERE started_at >= ? ORDER BY id", (day.isoformat(),)
+            f"SELECT {SUMMARY_COLUMNS}, NULL AS preferences FROM runs "
+            "WHERE started_at >= ? ORDER BY id",
+            (day.isoformat(),),
         ).fetchall()
     return [_row_to_run(r) for r in rows]
 
@@ -304,22 +315,26 @@ def booked_dates(on_or_after: date) -> list[str]:
     return [r["booking_date"] for r in rows]
 
 
-def prune(today: date, run_days: int = 365, screenshot_days: int = 30) -> None:
-    """Delete Runs older than a year and screenshots older than 30 days."""
-    run_cutoff = (today - timedelta(days=run_days)).isoformat()
-    shot_cutoff = (today - timedelta(days=screenshot_days)).isoformat()
+# Days of Run history kept, today included.
+RETENTION_DAYS = 28
+
+
+def retention_start(today: date) -> date:
+    """The first day whose Runs are still kept."""
+    return today - timedelta(days=RETENTION_DAYS - 1)
+
+
+def prune(today: date) -> int:
+    """Delete Runs from before the retention window and give the space back. Returns how many went."""
     with connect() as conn:
-        old_shots = conn.execute(
-            "SELECT id, screenshot FROM runs WHERE screenshot IS NOT NULL AND started_at < ?",
-            (shot_cutoff,),
-        ).fetchall()
-        for row in old_shots:
-            (screenshot_dir() / row["screenshot"]).unlink(missing_ok=True)
-            conn.execute("UPDATE runs SET screenshot = NULL WHERE id = ?", (row["id"],))
-        old_runs = conn.execute(
-            "SELECT screenshot FROM runs WHERE started_at < ? AND screenshot IS NOT NULL",
-            (run_cutoff,),
-        ).fetchall()
-        for row in old_runs:
-            (screenshot_dir() / row["screenshot"]).unlink(missing_ok=True)
-        conn.execute("DELETE FROM runs WHERE started_at < ?", (run_cutoff,))
+        deleted = conn.execute(
+            "DELETE FROM runs WHERE started_at < ?",
+            (retention_start(today).isoformat(),),
+        ).rowcount
+    if deleted:
+        conn = sqlite3.connect(db_path(), timeout=10)
+        try:
+            conn.execute("VACUUM")
+        finally:
+            conn.close()
+    return deleted

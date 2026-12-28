@@ -20,6 +20,7 @@ class ConditionalSkipRule(BaseModel):
 
     weekday: 0=Monday, 1=Tuesday, 2=Wednesday, 3=Thursday, 4=Friday, 5=Saturday, 6=Sunday
     """
+
     weekday: int = Field(ge=0, le=6)
     before_date: Optional[str] = None
     after_date: Optional[str] = None
@@ -34,7 +35,9 @@ class BookingPreferences(BaseModel):
 
     start_time: str = Field(pattern=TIME_PATTERN, description="Start time, HH:MM")
     duration_hours: float = Field(gt=0, le=4)
-    days_offset: int = Field(default=28, ge=0, le=60, description="Target Date = today + days_offset")
+    days_offset: int = Field(
+        default=28, ge=0, le=60, description="Target Date = today + days_offset"
+    )
     booker_first_name: str = Field(min_length=1)
     player_candidates: List[str] = Field(
         min_length=3, description="Tried in order for the three spots after the Booker"
@@ -100,4 +103,3 @@ class Run(BaseModel):
     end_time: Optional[str] = None
     players: Optional[List[str]] = None
     log: Optional[str] = None
-    screenshot: Optional[str] = None

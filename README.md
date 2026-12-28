@@ -14,8 +14,9 @@ Why the app schedules itself instead of using a CronJob: [docs/adr/0001-in-app-s
 
 ## 🚀 Features
 
-- **Web UI**: edit the Booking Preferences, "Run now" or "Dry run now", and browse Run history with each Run's
-  outcome, log and (on failure) a screenshot of the booking site
+- **Web UI**: edit the Booking Preferences, "Run now" or "Dry run now", and browse Run history filtered by period,
+  outcome and trigger, with each Run's outcome and log
+- **28 days of Run history**: older Runs are deleted daily, so the database stays small
 - **In-app Schedule**: one or more daily times in Europe/Amsterdam; a time missed while the app was down still runs
   within 15 minutes, later it is recorded as missed
 - **One Run at a time**, enforced by the database; a Run that can't start is recorded as skipped
@@ -35,7 +36,7 @@ padel-booker/
 │   ├── api.py               # FastAPI app: JSON API, lifespan (store + Schedule)
 │   ├── web.py               # Web UI routes and the preferences form
 │   ├── templates/           # Jinja2 templates for the UI
-│   ├── runner.py            # Starts and executes Runs (log capture, screenshots, outcomes)
+│   ├── runner.py            # Starts and executes Runs (log capture, outcomes)
 │   ├── schedule.py          # In-app Schedule thread
 │   ├── store.py             # SQLite: Booking Preferences and Run history
 │   ├── clock.py             # Europe/Amsterdam "now" and "today"
@@ -92,7 +93,7 @@ Environment variables hold everything that is not a Booking Preference. Booking 
 | `BOOKER_USERNAME` / `BOOKER_PASSWORD` | ✅ | — | Club account login |
 | `BOOKING_LOGIN_URL` | ✅ | — | Booking site login URL |
 | `CHROMEDRIVER_PATH` | ✅ | `/usr/bin/chromedriver` in the image | ChromeDriver binary |
-| `DATA_DIR` | — | `data` | Where the SQLite database and screenshots live |
+| `DATA_DIR` | — | `data` | Where the SQLite database lives |
 | `ENABLE_BOOKING` | — | `false` | Global safety switch: anything but `true` forces every Run to be a Dry Run |
 | `MAX_BOOKING_ATTEMPTS` | — | `2` | Attempts when the club refuses a player |
 | `CHROME_OPTIONS` | — | `--headless --no-sandbox --disable-dev-shm-usage` | Space-separated Chrome flags |
@@ -190,7 +191,7 @@ Integration tests require:
 ### Test Coverage by Module
 
 - **api.py / web.py**: authentication, Runs API, UI pages, preferences form parsing
-- **runner.py**: Run outcomes, Dry Run, screenshots, log capture, already-booked dates skipped
+- **runner.py**: Run outcomes, Dry Run, log capture, already-booked dates skipped
 - **schedule.py**: Schedule times, grace window, missed and skipped Runs, DST
 - **store.py**: one-Run-at-a-time guard, one Run per Schedule time, retention
 - **booker.py**: slot finding, player selection, backwards day search, skip rules
