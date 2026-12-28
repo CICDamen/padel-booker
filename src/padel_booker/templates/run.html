@@ -21,7 +21,8 @@
 </div>
 
 {% if run.preferences %}
-<h2>Preferences used</h2>
+<details>
+<summary>Preferences used</summary>
 <div class="card">
   <dl>
     <dt>Time</dt><dd>{{ run.preferences.start_time }} for {{ run.preferences.duration_hours }} h, {{ run.preferences.days_offset }} days ahead</dd>
@@ -35,17 +36,16 @@
     </dd>
   </dl>
 </div>
+</details>
 {% endif %}
 
-{% if run.screenshot %}
-<h2>Screenshot at failure</h2>
-<a href="/runs/{{ run.id }}/screenshot"><img class="shot" src="/runs/{{ run.id }}/screenshot" alt="Booking site when Run {{ run.id }} failed"></a>
+{% if run.log %}
+<details{{ ' open' if run.outcome == 'failed' }}>
+<summary>Log</summary>
+<pre>{{ run.log }}</pre>
+</details>
+{% elif run.status == "running" %}<h2>Log</h2><p class="muted">The log appears when the Run finishes. This page refreshes every 5 seconds.</p>
 {% endif %}
-
-<h2>Log</h2>
-{% if run.log %}<pre>{{ run.log }}</pre>
-{% elif run.status == "running" %}<p class="muted">The log appears when the Run finishes. This page refreshes every 5 seconds.</p>
-{% else %}<p class="muted">No log for this Run.</p>{% endif %}
 
 <p><a href="/">← All Runs</a></p>
 {% endblock %}

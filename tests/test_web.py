@@ -139,3 +139,43 @@ class TestDashboardCharts:
 
     def test_no_charts_without_runs(self, client):
         assert "Runs per day" not in client.get("/", auth=AUTH).text
+
+
+@pytest.mark.unit
+class TestDashboardFilters:
+    @pytest.fixture
+    def runs(self, prefs):
+        booked = store.start_run("scheduled", False, prefs, "2027-01-07")
+        store.finish_run(booked, RunOutcome.BOOKED, "booked it")
+        missed = store.record_unstarted_run(
+            "manual", False, RunOutcome.MISSED, "missed it"
+        )
+        return booked, missed
+
+    def rows(self, text):
+        return [line for line in text.splitlines() if 'class="row-link"' in line]
+
+    def test_unfiltered_shows_every_run(self, client, runs):
+        assert len(self.rows(client.get("/", auth=AUTH).text)) == 2
+
+    def test_outcome_filter(self, client, runs):
+        booked, _ = runs
+        text = client.get("/?outcome=booked", auth=AUTH).text
+        assert [f'href="/runs/{booked}"' in r for r in self.rows(text)] == [True]
+        assert "clear filters" in text
+
+    def test_trigger_filter(self, client, runs):
+        _, missed = runs
+        text = client.get("/?trigger=manual", auth=AUTH).text
+        assert [f'href="/runs/{missed}"' in r for r in self.rows(text)] == [True]
+
+    def test_unknown_filter_values_show_everything(self, client, runs):
+        response = client.get("/?days=99&outcome=nope&trigger=x", auth=AUTH)
+        assert response.status_code == 200
+        assert len(self.rows(response.text)) == 2
+        assert "clear filters" not in response.text
+
+    def test_filter_links_keep_the_other_filters(self, client, runs):
+        text = client.get("/?trigger=manual", auth=AUTH).text
+        assert 'href="/?days=7&amp;trigger=manual"' in text
+        assert 'href="/?outcome=failed&amp;trigger=manual"' in text

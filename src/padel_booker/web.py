@@ -4,7 +4,7 @@ import re
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -38,9 +38,11 @@ OUTCOME_LABELS = {
     RunOutcome.MISSED.value: "Missed",
 }
 TRIGGER_LABELS = {
-    RunTrigger.MANUAL.value: "Manual",
     RunTrigger.SCHEDULED.value: "Scheduled",
+    RunTrigger.MANUAL.value: "Manual",
 }
+# The dashboard's outcome filter uses the charts' outcome groups.
+OUTCOME_FILTERS = {key: label for key, label, _ in stats.GROUPS}
 templates.env.globals.update(
     outcome_label=lambda o: OUTCOME_LABELS.get(o, o or "Running"),
     trigger_label=lambda t: TRIGGER_LABELS.get(t, t),
@@ -103,25 +105,55 @@ def _lines(text: str) -> list[str]:
 
 @router.get("/", response_class=HTMLResponse)
 async def dashboard(
-    request: Request, error: Optional[str] = None, notice: Optional[str] = None
+    request: Request,
+    error: Optional[str] = None,
+    notice: Optional[str] = None,
+    days: Optional[int] = None,
+    outcome: Optional[str] = None,
+    trigger: Optional[str] = None,
 ):
+    # Unknown filter values fall back to "everything" rather than an error page.
+    filters = {
+        "days": days if days in stats.PERIODS else stats.PERIODS[-1],
+        "outcome": outcome if outcome in OUTCOME_FILTERS else None,
+        "trigger": trigger if trigger in TRIGGER_LABELS else None,
+    }
     prefs = store.get_preferences()
     running = store.running_run()
-    since = today() - timedelta(days=stats.MIX_DAYS - 1)
+    period_runs = store.runs_since(today() - timedelta(days=filters["days"] - 1))
+    shown = stats.filter_runs(period_runs, filters["outcome"], filters["trigger"])
+    by_trigger = stats.filter_runs(period_runs, trigger=filters["trigger"])
     return templates.TemplateResponse(
         request,
         "dashboard.html",
         {
             "prefs": prefs,
             "running": running,
-            "runs": store.list_runs(limit=30),
+            "runs": shown[::-1],
+            "filters": filters,
+            "periods": stats.PERIODS,
+            "outcome_filters": [
+                (key, label, len(stats.filter_runs(by_trigger, key)))
+                for key, label in OUTCOME_FILTERS.items()
+            ],
+            "trigger_filters": list(TRIGGER_LABELS.items()),
+            "filter_url": lambda **change: _filter_url(filters, change),
             "next_run": schedule.next_run_at(prefs),
             "booking_enabled": is_booking_enabled(),
             "error": error,
             "notice": notice,
-            "stats": stats.dashboard_stats(store.runs_since(since), today()),
+            "stats": stats.dashboard_stats(period_runs, today(), filters["days"]),
         },
     )
+
+
+def _filter_url(filters: dict, change: dict) -> str:
+    """The dashboard URL with some filters changed; defaults stay out of the query string."""
+    merged = {**filters, **change}
+    if merged["days"] == stats.PERIODS[-1]:
+        merged["days"] = None
+    query = urlencode({k: v for k, v in merged.items() if v is not None})
+    return "/?" + query if query else "/"
 
 
 @router.post("/runs")

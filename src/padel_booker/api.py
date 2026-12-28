@@ -5,7 +5,6 @@ from contextlib import asynccontextmanager
 from typing import Optional
 
 from fastapi import Depends, FastAPI, HTTPException
-from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from . import schedule, store
@@ -76,14 +75,6 @@ async def get_run(run_id: int):
     if run is None:
         raise HTTPException(status_code=404, detail="Run not found")
     return run
-
-
-@app.get("/runs/{run_id}/screenshot", dependencies=[Depends(authenticate_user)])
-async def run_screenshot(run_id: int):
-    run = store.get_run(run_id)
-    if run is None or not run.screenshot:
-        raise HTTPException(status_code=404, detail="No screenshot for this Run")
-    return FileResponse(store.screenshot_dir() / run.screenshot, media_type="image/png")
 
 
 if __name__ == "__main__":

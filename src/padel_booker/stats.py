@@ -1,15 +1,15 @@
-"""Run history statistics and the geometry of the dashboard charts.
+"""Run history statistics, dashboard filters and the geometry of the dashboard charts.
 
 The charts are inline SVG rendered by the template; everything that needs arithmetic
 (scales, bar positions, ticks) is computed here so the template only draws.
 """
 
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
-from statistics import median
+from datetime import date, timedelta
 from typing import Optional
 
 from .models import Run, RunOutcome
+from .store import RETENTION_DAYS
 
 # Outcome groups in stacking order (bottom to top) and legend order.
 # Skipped and Missed share a group: both mean "no attempt was made".
@@ -26,9 +26,7 @@ GROUPS = [
 ]
 GROUP_OF = {o: key for key, _, outcomes in GROUPS for o in outcomes}
 
-DAYS = 30
-MIX_DAYS = 90
-DURATION_RUNS = 30
+PERIODS = (7, 14, RETENTION_DAYS)  # dashboard periods in days, today included
 
 # Plot geometry (SVG user units; the SVG scales to its container width).
 WIDTH, HEIGHT = 640, 150
@@ -43,7 +41,6 @@ class Bar:
     w: float
     h: float
     cls: str = ""
-    href: Optional[str] = None
 
     def __post_init__(self):
         self.x, self.y, self.w, self.h = (
@@ -80,14 +77,6 @@ class Segment:
     share: float  # 0..100
 
 
-def duration_seconds(run: Run) -> Optional[float]:
-    if not run.finished_at or GROUP_OF.get(run.outcome or "") == "skipped":
-        return None
-    return (
-        datetime.fromisoformat(run.finished_at) - datetime.fromisoformat(run.started_at)
-    ).total_seconds()
-
-
 def _nice_max(value: float) -> float:
     """Smallest 1/2/5 x 10^n at or above value."""
     if value <= 0:
@@ -110,7 +99,7 @@ def _slots(n: int) -> tuple[float, float]:
     return slot, slot - GAP
 
 
-def daily_chart(runs: list[Run], today: date, days: int = DAYS) -> Chart:
+def daily_chart(runs: list[Run], today: date, days: int) -> Chart:
     """Stacked columns: finished Runs per day by outcome group, over the last `days` days."""
     first = today - timedelta(days=days - 1)
     counts: dict[date, dict[str, int]] = {
@@ -144,41 +133,9 @@ def daily_chart(runs: list[Run], today: date, days: int = DAYS) -> Chart:
             col.bars.append(Bar(x, y - h, bar_w, max(h - gap, 1), cls=k))
             y -= h
         columns.append(col)
-        if (days - 1 - i) % 7 == 0:
+        if (days - 1 - i) % (7 if days > 7 else 1) == 0:
             x_ticks.append((round(x + bar_w / 2, 1), day.strftime("%d %b").lstrip("0")))
     return Chart(columns, _y_ticks(top, scale, lambda v: str(int(v))), x_ticks)
-
-
-def duration_chart(runs: list[Run], limit: int = DURATION_RUNS) -> Optional[Chart]:
-    """Columns: how long each of the most recent Runs took, linking to the Run."""
-    timed = [(r, d) for r in runs if (d := duration_seconds(r)) is not None][-limit:]
-    if not timed:
-        return None
-    top = _nice_duration(max(d for _, d in timed))
-    scale = _y_scale(top)
-    slot, bar_w = _slots(limit)
-    baseline = HEIGHT - BOTTOM
-    columns = []
-    for i, (run, secs) in enumerate(timed):
-        x = LEFT + i * slot + GAP / 2
-        h = max(scale(secs), 1)
-        href = f"/runs/{run.id}"
-        columns.append(
-            Column(
-                hit=Bar(x - GAP / 2, TOP, slot, baseline - TOP, href=href),
-                title=f"Run {run.id} · {run.started_at[:16].replace('T', ' ')}: {_fmt_secs(secs)}",
-                bars=[Bar(x, baseline - h, bar_w, h, cls="duration", href=href)],
-            )
-        )
-    x_ticks = [
-        (round(columns[0].bars[0].x + bar_w / 2, 1), f"#{timed[0][0].id}"),
-        (round(columns[-1].bars[0].x + bar_w / 2, 1), f"#{timed[-1][0].id}"),
-    ]
-    return Chart(
-        columns,
-        _y_ticks(top, scale, _fmt_secs, clean=lambda v: v < 60 or v % 60 == 0),
-        x_ticks,
-    )
 
 
 def _y_ticks(
@@ -188,21 +145,6 @@ def _y_ticks(
     baseline = HEIGHT - BOTTOM
     values = [0, top / 2, top] if clean(top / 2) else [0, top]
     return [(round(baseline - scale(v), 1), fmt(v)) for v in values]
-
-
-DURATION_STEPS = [10, 20, 30, 60, 120, 240, 300, 600, 1200, 1800, 3600]
-
-
-def _nice_duration(secs: float) -> float:
-    return next((s for s in DURATION_STEPS if s >= secs), _nice_max(secs))
-
-
-def _fmt_secs(secs: float) -> str:
-    secs = round(secs)
-    if secs < 60:
-        return f"{secs}s"
-    m, s = divmod(secs, 60)
-    return f"{m}m" if s == 0 else f"{m}m {s:02d}s"
 
 
 def outcome_mix(runs: list[Run]) -> list[Segment]:
@@ -223,7 +165,6 @@ class Summary:
     booked: int
     attempts: int  # real Runs that tried to book: booked, no free court or failed
     success_rate: Optional[int]  # percent
-    median_duration: Optional[str]
     runs: int
 
 
@@ -239,29 +180,31 @@ def summary(runs: list[Run]) -> Summary:
         )
         for r in real
     )
-    durations = [d for r in runs if (d := duration_seconds(r)) is not None]
     return Summary(
         booked=booked,
         attempts=attempts,
         success_rate=round(100 * booked / attempts) if attempts else None,
-        median_duration=_fmt_secs(median(durations)) if durations else None,
         runs=sum(r.status == "finished" for r in runs),
     )
 
 
-def dashboard_stats(runs: list[Run], today: date) -> dict:
-    """Everything the dashboard's charts need, from the last MIX_DAYS of Runs."""
-    recent = [
+def filter_runs(
+    runs: list[Run], outcome: Optional[str] = None, trigger: Optional[str] = None
+) -> list[Run]:
+    """Runs in an outcome group and with a trigger; None matches any."""
+    return [
         r
         for r in runs
-        if r.started_at[:10] >= (today - timedelta(days=DAYS - 1)).isoformat()
+        if (outcome is None or GROUP_OF.get(r.outcome or "") == outcome)
+        and (trigger is None or r.trigger == trigger)
     ]
+
+
+def dashboard_stats(runs: list[Run], today: date, days: int) -> dict:
+    """Everything the dashboard's tiles and charts need, from the Runs of the last `days` days."""
     return {
         "summary": summary(runs),
         "mix": outcome_mix(runs),
-        "daily": daily_chart(recent, today),
-        "durations": duration_chart(runs),
+        "daily": daily_chart(runs, today, days),
         "groups": [(k, label) for k, label, _ in GROUPS],
-        "days": DAYS,
-        "mix_days": MIX_DAYS,
     }

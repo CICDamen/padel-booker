@@ -10,19 +10,15 @@ from padel_booker.models import Run
 TODAY = date(2026, 12, 10)
 
 
-def run(id, outcome, started="2026-12-10T00:01:00", secs=60, dry_run=False):
-    finished = None
-    if outcome:
-        m, s = divmod(1 * 60 + secs, 60)
-        finished = f"{started[:14]}{m:02d}:{s:02d}"
+def run(id, outcome, started="2026-12-10T00:01:00", dry_run=False, trigger="scheduled"):
     return Run(
         id=id,
-        trigger="scheduled",
+        trigger=trigger,
         dry_run=dry_run,
         status="finished" if outcome else "running",
         outcome=outcome,
         started_at=started,
-        finished_at=finished,
+        finished_at=started if outcome else None,
     )
 
 
@@ -33,16 +29,11 @@ class TestStats:
             run(1, "booked"),
             run(2, "no_free_court"),
             run(3, "dry_run_ok", dry_run=True),
-            run(4, "skipped", secs=0),
+            run(4, "skipped"),
             run(5, None),
         ]
         s = stats.summary(runs)
         assert (s.booked, s.attempts, s.success_rate, s.runs) == (1, 2, 50, 4)
-
-    def test_skipped_and_running_runs_have_no_duration(self):
-        assert stats.duration_seconds(run(1, "skipped")) is None
-        assert stats.duration_seconds(run(2, None)) is None
-        assert stats.duration_seconds(run(3, "failed", secs=90)) == 90
 
     def test_outcome_mix_groups_skipped_and_missed(self):
         mix = stats.outcome_mix([run(1, "skipped"), run(2, "missed"), run(3, "booked")])
@@ -55,18 +46,26 @@ class TestStats:
             run(3, "booked", started="2026-12-01T00:01:00"),
             run(4, "booked", started="2026-10-01T00:01:00"),  # outside the window
         ]
-        chart = stats.daily_chart(runs, TODAY)
-        assert len(chart.columns) == stats.DAYS
+        chart = stats.daily_chart(runs, TODAY, 28)
+        assert len(chart.columns) == 28
         last = chart.columns[-1]
         assert [b.cls for b in last.bars] == ["booked", "failed"]
         assert last.title == "Thu 10 Dec: Booked 1, Failed 1"
         assert [label for _, label in chart.y_ticks] == ["0", "1", "2"]
 
-    def test_duration_chart_links_bars_to_runs(self):
-        chart = stats.duration_chart([run(7, "booked", secs=50), run(8, "skipped")])
-        assert len(chart.columns) == 1
-        assert chart.columns[0].hit.href == "/runs/7"
-        assert [label for _, label in chart.y_ticks] == ["0s", "30s", "1m"]
+    def test_week_chart_labels_every_day(self):
+        chart = stats.daily_chart([], TODAY, 7)
+        assert len(chart.columns) == len(chart.x_ticks) == 7
 
-    def test_duration_chart_without_timed_runs(self):
-        assert stats.duration_chart([run(1, "missed")]) is None
+    def test_filter_runs_by_outcome_group_and_trigger(self):
+        runs = [
+            run(1, "booked"),
+            run(2, "missed", trigger="manual"),
+            run(3, "skipped"),
+            run(4, None),
+        ]
+        ids = lambda rs: [r.id for r in rs]  # noqa: E731
+        assert ids(stats.filter_runs(runs)) == [1, 2, 3, 4]
+        assert ids(stats.filter_runs(runs, "skipped")) == [2, 3]
+        assert ids(stats.filter_runs(runs, "skipped", "scheduled")) == [3]
+        assert ids(stats.filter_runs(runs, trigger="manual")) == [2]

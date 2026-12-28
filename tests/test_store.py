@@ -102,21 +102,46 @@ class TestRuns:
             store.finish_run(run_id, outcome, "", booking_date=booked)
         assert store.booked_dates(date(2026, 1, 1)) == ["2026-01-05"]
 
-    def test_prune(self, data_dir, prefs, monkeypatch):
-        def run_at(stamp, shot=None):
+    def test_prune_keeps_the_last_28_days(self, data_dir, prefs, monkeypatch):
+        def run_at(stamp):
             monkeypatch.setattr(store, "_now", lambda: stamp)
             run_id = store.start_run("manual", False, prefs, "2026-01-05")
-            if shot:
-                (store.screenshot_dir() / shot).write_bytes(b"png")
-            store.finish_run(run_id, RunOutcome.FAILED, "x", screenshot=shot)
+            store.finish_run(run_id, RunOutcome.FAILED, "x", log="line\n" * 1000)
             return run_id
 
-        ancient = run_at("2024-06-01T00:01:00+02:00", "a.png")
-        old = run_at("2025-11-01T00:01:00+01:00", "b.png")
-        fresh = run_at("2026-01-01T00:01:00+01:00", "c.png")
-        store.prune(date(2026, 1, 10))
+        old = run_at("2025-12-13T23:59:00+01:00")
+        first_kept = run_at("2025-12-14T00:01:00+01:00")
+        fresh = run_at("2026-01-10T00:01:00+01:00")
 
-        assert store.get_run(ancient) is None
-        assert store.get_run(old).screenshot is None
-        assert store.get_run(fresh).screenshot == "c.png"
-        assert sorted(p.name for p in store.screenshot_dir().iterdir()) == ["c.png"]
+        assert store.prune(date(2026, 1, 10)) == 1
+        assert store.get_run(old) is None
+        assert store.get_run(first_kept) is not None
+        assert store.get_run(fresh) is not None
+        assert store.prune(date(2026, 1, 10)) == 0
+
+    def test_runs_since_leaves_out_log_and_preferences(self, data_dir, prefs):
+        run_id = store.start_run("manual", False, prefs, "2026-01-05")
+        store.finish_run(run_id, RunOutcome.BOOKED, "ok", log="details")
+        [run] = store.runs_since(date(2000, 1, 1))
+        assert (run.id, run.outcome, run.log, run.preferences) == (
+            run_id,
+            "booked",
+            None,
+            None,
+        )
+
+    def test_init_drops_screenshots(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("DATA_DIR", str(tmp_path))
+        with store.connect() as conn:
+            conn.executescript(store.SCHEMA)
+            conn.execute("ALTER TABLE runs ADD COLUMN screenshot TEXT")
+        shots = store.data_dir() / "screenshots"
+        shots.mkdir()
+        (shots / "run-1.png").write_bytes(b"png")
+
+        store.init()
+
+        with store.connect() as conn:
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(runs)")}
+        assert "screenshot" not in columns
+        assert not shots.exists()

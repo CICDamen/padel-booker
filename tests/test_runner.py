@@ -26,7 +26,6 @@ def booker():
     )
     instance.book_slot.return_value = ["Ann A", "Bob B", "Cid C"]
     instance.found_court = "Padel indoor 2"
-    instance.driver.save_screenshot.return_value = True
     with patch("padel_booker.booker.PadelBooker") as cls:
         cls.return_value.__enter__.return_value = instance
         instance.cls = cls
@@ -60,14 +59,13 @@ class TestExecuteRun:
         booker.find_consecutive_slots_with_fallback.return_value = (None, None, None)
         result = run(prefs)
         assert result.outcome == RunOutcome.NO_FREE_COURT.value
-        assert result.screenshot is None
 
-    def test_login_failure_takes_screenshot(self, env, prefs, booker):
+    def test_login_failure(self, env, prefs, booker):
         booker.login.return_value = False
         result = run(prefs)
         assert result.outcome == RunOutcome.FAILED.value
         assert result.message == "Login failed"
-        assert result.screenshot == f"run-{result.id}.png"
+        booker.driver.save_screenshot.assert_not_called()
 
     def test_exception_is_recorded_as_failed(self, env, prefs, booker):
         booker.book_slot.side_effect = RuntimeError("boom")

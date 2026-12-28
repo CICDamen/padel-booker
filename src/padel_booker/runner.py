@@ -1,8 +1,7 @@
 """Starting and executing Runs.
 
 A Run snapshots the Booking Preferences, gets its row in the store (which enforces one Run at
-a time), then drives the browser in a worker thread and records its Run Outcome, log lines
-and, on failure, a screenshot.
+a time), then drives the browser in a worker thread and records its Run Outcome and log lines.
 """
 
 import logging
@@ -117,7 +116,6 @@ def _execute(run_id, preferences, dry_run, target_date, capture) -> None:
                 RunOutcome.FAILED,
                 message,
                 log=capture.text(),
-                screenshot=_screenshot(booker, run_id),
             )
 
         try:
@@ -168,13 +166,3 @@ def _execute(run_id, preferences, dry_run, target_date, capture) -> None:
         except Exception as e:
             logger.exception("Run %s failed", run_id)
             fail(f"Error: {e}")
-
-
-def _screenshot(booker, run_id: int) -> Optional[str]:
-    name = f"run-{run_id}.png"
-    try:
-        if booker.driver.save_screenshot(str(store.screenshot_dir() / name)):
-            return name
-    except Exception:
-        logger.warning("Could not save a screenshot for Run %s", run_id, exc_info=True)
-    return None
